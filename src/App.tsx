@@ -2,22 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChatRoom } from './components/ChatRoom';
 import { LandingCard } from './components/LandingCard';
 import {
-  MAX_ATTRACTION,
-  makeId,
   type AppPhase,
-  type ChatMessage,
   type Gender,
   type LobbyServerEvent,
   type Role,
   type RoomServerEvent,
-  type RoomStatus,
 } from './types';
-import {
-  clampAttraction,
-  createDemoInitialState,
-  evaluateDemoUserDelta,
-  pickDemoReaction,
-} from './utils/demoBot';
 
 function wsOrigin(): string {
   const raw = import.meta.env.VITE_WS_ORIGIN;
@@ -38,7 +28,7 @@ export default function App() {
   const [inviteCopied, setInviteCopied] = useState(false);
 
   const socketRef = useRef<WebSocket | null>(null);
-  const demoTimersRef = useRef<number[]>([]);
+  const pingIntervalRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const lastProfileRef = useRef<{ gender: Gender; age: number; name: string } | null>(null);
 
@@ -52,10 +42,10 @@ export default function App() {
       }
       socketRef.current = null;
     }
-    for (const timerId of demoTimersRef.current) {
-      window.clearTimeout(timerId);
+    if (pingIntervalRef.current !== null) {
+      window.clearInterval(pingIntervalRef.current);
+      pingIntervalRef.current = null;
     }
-    demoTimersRef.current = [];
   }, []);
 
   useEffect(() => clearConnections, [clearConnections]);
@@ -67,7 +57,6 @@ export default function App() {
 
       setPhase({
         kind: 'room',
-        mode: 'live',
         roomId,
         myRole: role,
         myName: name,
@@ -83,12 +72,11 @@ export default function App() {
       );
       socketRef.current = ws;
 
-      const pingId = window.setInterval(() => {
+      pingIntervalRef.current = window.setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'ping' }));
         }
       }, 20_000);
-      demoTimersRef.current.push(pingId);
 
       ws.onmessage = (event) => {
         if (typeof event.data !== 'string') return;
@@ -184,12 +172,11 @@ export default function App() {
       );
       socketRef.current = ws;
 
-      const pingId = window.setInterval(() => {
+      pingIntervalRef.current = window.setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'ping' }));
         }
       }, 20_000);
-      demoTimersRef.current.push(pingId);
 
       ws.onmessage = (event) => {
         if (typeof event.data !== 'string') return;
@@ -226,7 +213,7 @@ export default function App() {
       };
 
       ws.onerror = () => {
-        setErrorBanner('Could not reach live lobby — try solo demo.');
+        setErrorBanner('Could not reach live lobby. Try again in a moment.');
         clearConnections();
         setPhase({ kind: 'landing' });
       };
@@ -234,157 +221,11 @@ export default function App() {
     [clearConnections, connectRoom],
   );
 
-  const handleStartDemo = useCallback(
-    (gender: Gender, age: number, name: string) => {
-      clearConnections();
-      setErrorBanner(null);
-      setRoomNotice(null);
-      lastProfileRef.current = { gender, age, name };
-
-      const init = createDemoInitialState(gender, age, name);
-      setPhase({
-        kind: 'room',
-        mode: 'demo',
-        roomId: 'demo',
-        myRole: init.myRole,
-        myName: init.myName,
-        myAge: age,
-        status: 'active',
-        members: init.members,
-        attraction: init.attraction,
-        messages: init.messages,
-      });
-    },
-    [clearConnections],
-  );
-
-  const handleSendMessage = useCallback(
-    (text: string, replyToId?: string) => {
-      if (phase.kind !== 'room') return;
-
-      if (phase.mode === 'live') {
-        if (socketRef.current?.readyState === WebSocket.OPEN) {
-          socketRef.current.send(JSON.stringify({ type: 'send_message', text, replyToId }));
-        }
-        return;
-      }
-
-      const target = replyToId ? phase.messages.find((m) => m.id === replyToId) : undefined;
-      const userDelta =
-        phase.status === 'active'
-          ? evaluateDemoUserDelta(phase.myRole, text, replyToId, phase.messages)
-          : 0;
-
-      const userMsg: ChatMessage = {
-        id: makeId(),
-        senderRole: phase.myRole,
-        senderName: phase.myName,
-        senderAge: phase.myAge,
-        text,
-        replyTo:
-          target && target.senderRole !== 'system'
-            ? {
-                id: target.id,
-                senderRole: target.senderRole,
-                senderName: target.senderName ?? phase.members[target.senderRole]?.name ?? 'them',
-                snippet: target.text.length > 72 ? `${target.text.slice(0, 71)}…` : target.text,
-              }
-            : undefined,
-        createdAt: Date.now(),
-      };
-
-      const nextAttraction = clampAttraction(phase.attraction + userDelta);
-      const updatedMessages = [...phase.messages, userMsg];
-
-      let nextStatus: RoomStatus = phase.status;
-      let nextWinner = phase.winner;
-      if (nextStatus === 'active') {
-        if (nextAttraction <= -MAX_ATTRACTION) {
-          nextStatus = 'decided';
-          nextWinner = 'boy1';
-        } else if (nextAttraction >= MAX_ATTRACTION) {
-          nextStatus = 'decided';
-          nextWinner = 'boy2';
-        }
-      }
-
-      setPhase((prev) =>
-        prev.kind === 'room'
-          ? {
-              ...prev,
-              status: nextStatus,
-              winner: nextWinner,
-              attraction: nextAttraction,
-              messages:
-                nextStatus === 'decided' && prev.status === 'active'
-                  ? [
-                      ...updatedMessages,
-                      {
-                        id: makeId(),
-                        senderRole: 'system',
-                        text:
-                          nextWinner === 'boy1'
-                            ? `${prev.members.boy2?.name ?? 'Kabir'} is out. Just you and ${prev.members.girl?.name ?? 'Mira'}.`
-                            : 'You have no game.',
-                        createdAt: Date.now(),
-                      },
-                    ]
-                  : updatedMessages,
-            }
-          : prev,
-      );
-
-      if (nextStatus === 'active') {
-        const reaction = pickDemoReaction(phase.myRole, phase.members, userMsg, updatedMessages);
-        const replyTimer = window.setTimeout(() => {
-          setPhase((prev) => {
-            if (prev.kind !== 'room' || prev.mode !== 'demo' || prev.status !== 'active') return prev;
-            const roleKey = reaction.message.senderRole;
-            const botMsg: ChatMessage = {
-              id: makeId(),
-              createdAt: Date.now(),
-              senderAge: roleKey !== 'system' ? prev.members[roleKey]?.age : undefined,
-              ...reaction.message,
-            };
-            const afterAttraction = clampAttraction(prev.attraction + reaction.attractionDelta);
-            let finalStatus: RoomStatus = prev.status;
-            let finalWinner = prev.winner;
-            const msgs = [...prev.messages, botMsg];
-
-            if (afterAttraction <= -MAX_ATTRACTION) {
-              finalStatus = 'decided';
-              finalWinner = 'boy1';
-              msgs.push({
-                id: makeId(),
-                senderRole: 'system',
-                text: `${prev.members.boy2?.name ?? 'Kabir'} is out. Just you and ${prev.members.girl?.name ?? 'Mira'}.`,
-                createdAt: Date.now(),
-              });
-            } else if (afterAttraction >= MAX_ATTRACTION) {
-              finalStatus = 'decided';
-              finalWinner = 'boy2';
-              msgs.push({
-                id: makeId(),
-                senderRole: 'system',
-                text: 'You have no game.',
-                createdAt: Date.now(),
-              });
-            }
-
-            return {
-              ...prev,
-              status: finalStatus,
-              winner: finalWinner,
-              attraction: afterAttraction,
-              messages: msgs,
-            };
-          });
-        }, reaction.delayMs);
-        demoTimersRef.current.push(replyTimer);
-      }
-    },
-    [phase],
-  );
+  const handleSendMessage = useCallback((text: string, replyToId?: string) => {
+    if (socketRef.current?.readyState === WebSocket.OPEN) {
+      socketRef.current.send(JSON.stringify({ type: 'send_message', text, replyToId }));
+    }
+  }, []);
 
   const handleCopyInvite = useCallback(() => {
     const shareUrl = window.location.origin;
@@ -448,12 +289,8 @@ export default function App() {
       handleLeave();
       return;
     }
-    if (phase.kind === 'room' && phase.mode === 'demo') {
-      handleStartDemo(profile.gender, profile.age, profile.name);
-    } else {
-      handleJoinLive(profile.gender, profile.age, profile.name);
-    }
-  }, [handleJoinLive, handleLeave, handleStartDemo, phase]);
+    handleJoinLive(profile.gender, profile.age, profile.name);
+  }, [handleJoinLive, handleLeave]);
 
   return (
     <div className="app-stage">
@@ -461,7 +298,6 @@ export default function App() {
         {phase.kind === 'landing' && (
           <LandingCard
             onJoinLive={handleJoinLive}
-            onStartDemo={handleStartDemo}
             errorBanner={errorBanner}
           />
         )}

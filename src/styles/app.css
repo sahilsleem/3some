@@ -421,32 +421,6 @@ a {
   transform: scale(0.97);
 }
 
-.liquid-ghost-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 20px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--ink-secondary);
-  cursor: pointer;
-  transition: transform 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-}
-
-.liquid-ghost-btn:hover {
-  border-color: var(--border-strong);
-  color: var(--ink);
-}
-
-.liquid-ghost-btn:active {
-  transform: scale(0.97);
-}
-
 .site-footer {
   width: 100%;
   max-width: 1000px;
@@ -520,11 +494,6 @@ a {
 
   .liquid-cta-btn {
     width: 100%;
-  }
-
-  .liquid-ghost-btn {
-    width: 100%;
-    padding: 11px 16px;
   }
 
   .site-footer {

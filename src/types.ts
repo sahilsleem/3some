@@ -4,13 +4,6 @@ export type RoomStatus = 'waiting_peers' | 'active' | 'decided' | 'closed';
 
 export const MAX_ATTRACTION = 1;
 
-export function makeId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
 export interface MemberInfo {
   name: string;
   age: number;
@@ -20,6 +13,15 @@ export interface RoomMembers {
   boy1?: MemberInfo;
   boy2?: MemberInfo;
   girl?: MemberInfo;
+}
+
+export function displayMemberName(
+  role: Role | 'system',
+  members: RoomMembers,
+  fallbackName?: string,
+): string {
+  if (role === 'system') return 'room';
+  return fallbackName ?? members[role]?.name ?? (role === 'girl' ? 'Her' : 'Him');
 }
 
 export interface ReplyPreview {
@@ -44,7 +46,6 @@ export type AppPhase =
   | { kind: 'lobby'; gender: Gender; age: number; name: string; boysCount: number; girlsCount: number }
   | {
       kind: 'room';
-      mode: 'live' | 'demo';
       roomId: string;
       myRole: Role;
       myName: string;
