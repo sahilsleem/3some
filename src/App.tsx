@@ -20,6 +20,13 @@ import {
 } from './utils/demoBot';
 
 function wsOrigin(): string {
+  const raw = import.meta.env.VITE_WS_ORIGIN;
+  if (typeof raw === 'string' && raw.trim()) {
+    return raw.trim().replace(/\/+$/, '');
+  }
+  if (window.location.hostname.endsWith('.pages.dev')) {
+    return 'wss://3some.isahilsaleem.workers.dev';
+  }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}`;
 }
