@@ -69,7 +69,13 @@ export function LandingCard({
           <form className="ts-entry" onSubmit={handleSubmit} noValidate>
             <div className="iam-row">
               <span className="iam-label">I am</span>
-              <div className="glass-toggle" role="radiogroup" aria-label="I am">
+              <div
+                className="glass-toggle"
+                role="radiogroup"
+                aria-label="I am"
+                data-selected={gender}
+              >
+                <span className="glass-toggle-thumb" aria-hidden="true" />
                 <button
                   type="button"
                   role="radio"

@@ -82,6 +82,20 @@ a {
   overflow: hidden;
 }
 
+.app-stage::before {
+  content: '';
+  position: absolute;
+  inset: -14%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 46% 36% at 24% 18%, rgba(214, 180, 138, 0.28), transparent 72%),
+    radial-gradient(ellipse 42% 34% at 76% 24%, rgba(166, 124, 82, 0.2), transparent 72%),
+    radial-gradient(ellipse 48% 32% at 50% 82%, rgba(214, 180, 138, 0.14), transparent 74%);
+  will-change: transform, opacity;
+  animation: auroraDrift 14s ease-in-out infinite alternate;
+}
+
 .phone-shell {
   width: 100%;
   height: 100%;
@@ -89,6 +103,7 @@ a {
   display: flex;
   flex-direction: column;
   position: relative;
+  z-index: 1;
   overflow: hidden;
 }
 
@@ -146,7 +161,6 @@ a {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  animation: fadeUp 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* TwoStrangers-style floating top brand badge rendered in Liquid Glass */
@@ -162,6 +176,14 @@ a {
   -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--glass-shadow);
   margin-bottom: 24px;
+  animation:
+    heroPillIn 0.62s cubic-bezier(0.22, 1, 0.36, 1) both,
+    pillFloat 5.6s ease-in-out 0.65s infinite;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.brand-pill:hover {
+  transform: translateY(-2px) scale(1.02);
 }
 
 .brand-badge-mark {
@@ -238,6 +260,7 @@ a {
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+  animation: heroReveal 0.66s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
 }
 
 .ts-sub {
@@ -246,6 +269,7 @@ a {
   font-size: 0.98rem;
   line-height: 1.66;
   color: var(--ink-secondary);
+  animation: heroReveal 0.64s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
 }
 
 /* Liquid Glass Entry Bar + CTAs */
@@ -262,6 +286,7 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  animation: heroReveal 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.23s both;
 }
 
 .iam-label {
@@ -277,9 +302,11 @@ a {
   gap: 8px;
   width: 100%;
   max-width: 340px;
+  animation: heroReveal 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both;
 }
 
 .glass-toggle {
+  position: relative;
   display: inline-grid;
   grid-template-columns: 1fr 1fr;
   padding: 4px;
@@ -291,7 +318,27 @@ a {
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55);
 }
 
+.glass-toggle-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 3px 10px -4px rgba(39, 37, 36, 0.22);
+  transition: transform 0.34s cubic-bezier(0.34, 1.45, 0.64, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.glass-toggle[data-selected='girl'] .glass-toggle-thumb {
+  transform: translateX(100%);
+}
+
 .glass-toggle-opt {
+  position: relative;
+  z-index: 1;
   border: none;
   background: transparent;
   border-radius: 999px;
@@ -300,17 +347,15 @@ a {
   font-weight: 600;
   color: var(--ink-muted);
   cursor: pointer;
-  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.16s ease;
+  transition: color 0.22s ease, transform 0.16s ease;
 }
 
 .glass-toggle-opt:active {
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 
 .glass-toggle-opt.is-selected {
-  background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 3px 10px -4px rgba(39, 37, 36, 0.2);
 }
 
 .glass-pill-input {
@@ -325,7 +370,11 @@ a {
   font-weight: 500;
   color: var(--ink);
   outline: none;
-  transition: border-color 0.22s ease, background-color 0.22s ease;
+  transition:
+    border-color 0.22s ease,
+    background-color 0.22s ease,
+    box-shadow 0.22s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .glass-pill-name {
@@ -354,6 +403,10 @@ a {
 .glass-pill-input:focus {
   border-color: var(--accent-warm);
   background: var(--surface-soft);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.6),
+    0 0 0 3px rgba(166, 124, 82, 0.13);
+  transform: translateY(-1px);
 }
 
 .form-error {
@@ -372,6 +425,7 @@ a {
   gap: 10px;
   width: 100%;
   margin-top: 4px;
+  animation: heroReveal 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.37s both;
 }
 
 .liquid-cta-btn {
@@ -393,24 +447,34 @@ a {
   font-weight: 700;
   letter-spacing: -0.015em;
   cursor: pointer;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+}
+
+.liquid-cta-btn svg {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .liquid-cta-btn::before {
   content: '';
   position: absolute;
   top: 0;
-  left: -48%;
-  width: 55%;
+  left: -58%;
+  width: 48%;
   height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.62), transparent);
   transform: skewX(-22deg);
   transition: left 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: ctaAmbientSheen 5.4s cubic-bezier(0.4, 0, 0.2, 1) 1.4s infinite;
   pointer-events: none;
 }
 
 .liquid-cta-btn:hover::before {
+  animation: none;
   left: 122%;
+}
+
+.liquid-cta-btn:hover svg {
+  transform: translateX(3px);
 }
 
 .liquid-cta-btn:hover {
@@ -434,6 +498,7 @@ a {
   font-size: 0.74rem;
   color: var(--ink-muted);
   flex-shrink: 0;
+  animation: fadeUp 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.44s both;
 }
 
 .footer-credit {
@@ -1251,6 +1316,72 @@ a {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes heroPillIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.92);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes heroReveal {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes pillFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes auroraDrift {
+  0% {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: translate3d(2%, 1.5%, 0) scale(1.04);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(-1%, 2.5%, 0) scale(1.01);
+    opacity: 0.8;
+  }
+}
+
+@keyframes ctaAmbientSheen {
+  0%,
+  72% {
+    left: -58%;
+    opacity: 0;
+  }
+  76% {
+    opacity: 0.85;
+  }
+  100% {
+    left: 132%;
+    opacity: 0;
   }
 }
 
