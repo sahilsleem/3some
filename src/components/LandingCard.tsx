@@ -149,7 +149,7 @@ export function LandingCard({
       <footer className="site-footer">
         <span className="footer-credit">Made by Sahil Saleem</span>
         <div className="footer-follow">
-          <span>Follow us</span>
+          <span>Connect with me on</span>
           <a
             href="https://x.com/sahilsleem"
             target="_blank"
