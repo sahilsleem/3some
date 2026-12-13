@@ -1,165 +1,236 @@
-import type { ChatMessage, Gender, Role, RoomScores } from '../types';
+import {
+  MAX_ATTRACTION,
+  makeId,
+  type ChatMessage,
+  type Gender,
+  type MemberInfo,
+  type Role,
+  type RoomMembers,
+} from '../types';
 
 const RIVAL_LINES = [
-  'so do you always ghost on sunday nights or just testing us first',
-  'i already made coffee at 11pm so my judgment is officially compromised',
-  'wait tell me what actually makes someone worth staying up for',
-  'honest question: best terrible movie you secretly defend',
-  'okay but you still haven’t picked who’s funnier yet',
+  'so do you always show up late or are we the exception',
+  'i already made coffee at 11pm so my judgment is gone anyway',
+  'okay tell me what actually keeps you up talking past 2am',
+  'best terrible movie you still defend without shame?',
+  'alright i need to know who here has better taste in music',
 ];
 
 const BOY_OPENERS = [
-  'first rule: no boring small talk, what got you smiling today',
-  'be honest, did you join out of boredom or curiosity',
-  'give us one unpopular opinion to start the room properly',
+  'no boring small talk — what actually got you smiling today',
+  'honest question: are you here out of boredom or curiosity',
+  'drop one unpopular opinion so we know who we’re dealing with',
 ];
 
 const GIRL_REPLIES = [
-  'okay that actually made me laugh',
-  'bold opening line, i respect the confidence',
-  'wait explain that because now i’m curious',
-  'honestly you two are trying way too hard and it’s working a little',
+  'okay that actually got me',
+  'bold opening line, i’ll give you that',
+  'wait explain that part right now',
+  'why is this actually getting fun',
 ];
 
 const GIRL_PROMPTS = [
-  'both of you tell me your worst 2am impulse buy',
-  'alright who here can hold a real conversation past three lines',
+  'tell me your worst 2am impulse decision',
+  'okay who here can actually keep a conversation interesting',
 ];
 
-export function roleLabel(role: Role | 'system', myRole?: Role): string {
-  if (role === 'system') return 'room';
-  if (role === myRole) return 'You';
-  if (role === 'girl') return 'Girl';
-  if (role === 'boy1') return 'Boy 1';
-  return 'Boy 2';
+export function clampAttraction(val: number): number {
+  return Math.max(-MAX_ATTRACTION, Math.min(MAX_ATTRACTION, val));
 }
 
-export function createDemoInitialState(gender: Gender, age: number): {
+export function displayMemberName(
+  role: Role | 'system',
+  members: RoomMembers,
+  fallbackName?: string,
+): string {
+  if (role === 'system') return 'room';
+  return fallbackName ?? members[role]?.name ?? (role === 'girl' ? 'Her' : 'Him');
+}
+
+export function createDemoInitialState(
+  gender: Gender,
+  age: number,
+  chosenName: string,
+): {
   myRole: Role;
-  members: { boy1: number; boy2: number; girl: number };
-  scores: RoomScores;
+  myName: string;
+  members: { boy1: MemberInfo; boy2: MemberInfo; girl: MemberInfo };
+  attraction: number;
   messages: ChatMessage[];
-  endsAt: number;
 } {
   const myRole: Role = gender === 'girl' ? 'girl' : 'boy1';
+  const myName = chosenName.trim() || (gender === 'girl' ? 'Mira' : 'Rohan');
   const now = Date.now();
-  const members = {
-    boy1: myRole === 'boy1' ? age : Math.max(18, age - 1),
-    boy2: Math.min(99, age + 1),
-    girl: myRole === 'girl' ? age : age,
+
+  const members: { boy1: MemberInfo; boy2: MemberInfo; girl: MemberInfo } = {
+    boy1: myRole === 'boy1' ? { name: myName, age } : { name: 'Rohan', age: Math.max(18, age - 1) },
+    boy2: { name: 'Kabir', age: Math.min(99, age + 1) },
+    girl: myRole === 'girl' ? { name: myName, age } : { name: 'Mira', age },
   };
 
-  const starterMsg: ChatMessage = {
-    id: crypto.randomUUID(),
-    senderRole: 'system',
-    text: 'Demo room — try swiping right or tapping ↩ on any message to reply.',
-    createdAt: now - 8000,
-  };
-
-  const firstPeerRole: Role = myRole === 'girl' ? 'boy1' : 'girl';
-  const firstPeerText =
-    myRole === 'girl'
-      ? BOY_OPENERS[0]
-      : 'okay both of you are here. impress me — swipe right on a message to reply.';
-
-  const secondPeerRole: Role = 'boy2';
-  const secondPeerText =
-    myRole === 'girl'
-      ? BOY_OPENERS[1]
-      : RIVAL_LINES[0];
-
-  const messages: ChatMessage[] = [
-    starterMsg,
+  // Clean Instagram-style join lines showing everyone's name and age
+  const joinMessages: ChatMessage[] = [
     {
-      id: crypto.randomUUID(),
-      senderRole: firstPeerRole,
-      senderAge: members[firstPeerRole],
-      text: firstPeerText,
-      createdAt: now - 5000,
+      id: makeId(),
+      senderRole: 'system',
+      text: `${members.boy1.name} aged ${members.boy1.age} joined the chat`,
+      createdAt: now - 7000,
     },
     {
-      id: crypto.randomUUID(),
-      senderRole: secondPeerRole,
-      senderAge: members[secondPeerRole],
-      text: secondPeerText,
-      createdAt: now - 2500,
+      id: makeId(),
+      senderRole: 'system',
+      text: `${members.girl.name} aged ${members.girl.age} joined the chat`,
+      createdAt: now - 6000,
+    },
+    {
+      id: makeId(),
+      senderRole: 'system',
+      text: `${members.boy2.name} aged ${members.boy2.age} joined the chat`,
+      createdAt: now - 5000,
     },
   ];
 
+  const firstRole: Role = myRole === 'girl' ? 'boy1' : 'girl';
+  const firstText =
+    myRole === 'girl'
+      ? BOY_OPENERS[0]
+      : 'okay both of you are here. impress me.';
+
+  const secondRole: Role = 'boy2';
+  const secondText = myRole === 'girl' ? BOY_OPENERS[1] : RIVAL_LINES[0];
+
+  const messages: ChatMessage[] = [
+    ...joinMessages,
+    {
+      id: makeId(),
+      senderRole: firstRole,
+      senderName: members[firstRole].name,
+      senderAge: members[firstRole].age,
+      text: firstText,
+      createdAt: now - 3500,
+    },
+    {
+      id: makeId(),
+      senderRole: secondRole,
+      senderName: members[secondRole].name,
+      senderAge: members[secondRole].age,
+      text: secondText,
+      createdAt: now - 1500,
+    },
+  ];
+
+  // Start with a subtle natural nudge from Kabir speaking cleanly first if user is a boy
+  const initialAttraction = myRole === 'girl' ? 0 : 0;
+
   return {
     myRole,
+    myName,
     members,
-    scores: { boy1: 0, boy2: 0 },
+    attraction: initialAttraction,
     messages,
-    endsAt: now + 90_000,
   };
+}
+
+export function evaluateDemoUserDelta(
+  myRole: Role,
+  _text: string,
+  replyToId?: string,
+  existingMessages: ChatMessage[] = [],
+): number {
+  if (myRole === 'girl') {
+    const target = replyToId ? existingMessages.find((m) => m.id === replyToId) : undefined;
+    if (target?.senderRole === 'boy1') return -0.3;
+    if (target?.senderRole === 'boy2') return 0.3;
+    const latestBoy = [...existingMessages]
+      .reverse()
+      .find((m) => m.senderRole === 'boy1' || m.senderRole === 'boy2');
+    if (latestBoy?.senderRole === 'boy1') return -0.18;
+    if (latestBoy?.senderRole === 'boy2') return 0.18;
+    return 0;
+  }
+
+  return 0;
 }
 
 export function pickDemoReaction(
   myRole: Role,
+  members: RoomMembers,
   sentMsg: ChatMessage,
   existingMessages: ChatMessage[],
-): { delayMs: number; message: Omit<ChatMessage, 'id' | 'createdAt'> } {
-  const randomIdx = existingMessages.length;
+): {
+  delayMs: number;
+  attractionDelta: number;
+  message: Omit<ChatMessage, 'id' | 'createdAt'>;
+} {
+  const idx = existingMessages.length;
 
   if (myRole === 'girl') {
-    const speaker: 'boy1' | 'boy2' = sentMsg.senderRole === 'girl' && existingMessages.length % 2 === 0 ? 'boy1' : 'boy2';
-    const text = BOY_OPENERS[randomIdx % BOY_OPENERS.length];
+    const speaker: 'boy1' | 'boy2' = idx % 2 === 0 ? 'boy1' : 'boy2';
+    const text = BOY_OPENERS[idx % BOY_OPENERS.length];
     return {
-      delayMs: 1100,
+      delayMs: 1000,
+      attractionDelta: 0,
       message: {
         senderRole: speaker,
+        senderName: members[speaker]?.name ?? speaker,
         text,
         replyTo: {
           id: sentMsg.id,
           senderRole: myRole,
+          senderName: sentMsg.senderName ?? members[myRole]?.name ?? 'You',
           snippet: sentMsg.text.length > 72 ? `${sentMsg.text.slice(0, 71)}…` : sentMsg.text,
         },
       },
     };
   }
 
-  // User is Boy 1: 65% chance Girl replies directly to user (scoring +1), otherwise Girl replies to Boy 2 or Rival replies.
+  // User is boy1: Girl responds to user if message has vibe, else interacts with Kabir
   const latestBoy2 = [...existingMessages].reverse().find((m) => m.senderRole === 'boy2');
-  const shouldScoreUser = sentMsg.text.length >= 6 && randomIdx % 3 !== 0;
+  const userHasVibe = sentMsg.text.trim().length >= 5 && idx % 3 !== 0;
 
-  if (shouldScoreUser) {
+  if (userHasVibe) {
     return {
-      delayMs: 1200,
+      delayMs: 950,
+      attractionDelta: -0.22,
       message: {
         senderRole: 'girl',
-        text: GIRL_REPLIES[randomIdx % GIRL_REPLIES.length],
+        senderName: members.girl?.name ?? 'Mira',
+        text: GIRL_REPLIES[idx % GIRL_REPLIES.length],
         replyTo: {
           id: sentMsg.id,
           senderRole: myRole,
+          senderName: sentMsg.senderName ?? members[myRole]?.name ?? 'Rohan',
           snippet: sentMsg.text.length > 72 ? `${sentMsg.text.slice(0, 71)}…` : sentMsg.text,
         },
-        scoredFor: myRole,
       },
     };
   }
 
-  if (latestBoy2 && randomIdx % 2 === 0) {
+  if (latestBoy2 && idx % 2 === 0) {
     return {
-      delayMs: 1400,
+      delayMs: 1150,
+      attractionDelta: 0.28,
       message: {
         senderRole: 'girl',
-        text: GIRL_PROMPTS[randomIdx % GIRL_PROMPTS.length],
+        senderName: members.girl?.name ?? 'Mira',
+        text: GIRL_PROMPTS[idx % GIRL_PROMPTS.length],
         replyTo: {
           id: latestBoy2.id,
           senderRole: 'boy2',
+          senderName: latestBoy2.senderName ?? members.boy2?.name ?? 'Kabir',
           snippet: latestBoy2.text.length > 72 ? `${latestBoy2.text.slice(0, 71)}…` : latestBoy2.text,
         },
-        scoredFor: 'boy2',
       },
     };
   }
 
   return {
-    delayMs: 1050,
+    delayMs: 950,
+    attractionDelta: 0,
     message: {
       senderRole: 'boy2',
-      text: RIVAL_LINES[randomIdx % RIVAL_LINES.length],
+      senderName: members.boy2?.name ?? 'Kabir',
+      text: RIVAL_LINES[idx % RIVAL_LINES.length],
     },
   };
 }

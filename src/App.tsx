@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChatRoom } from './components/ChatRoom';
 import { LandingCard } from './components/LandingCard';
-import type {
-  AppPhase,
-  ChatMessage,
-  Gender,
-  LobbyServerEvent,
-  Role,
-  RoomServerEvent,
-  Theme,
+import {
+  MAX_ATTRACTION,
+  makeId,
+  type AppPhase,
+  type ChatMessage,
+  type Gender,
+  type LobbyServerEvent,
+  type Role,
+  type RoomServerEvent,
+  type RoomStatus,
 } from './types';
-import { createDemoInitialState, pickDemoReaction } from './utils/demoBot';
-
-const THEME_KEY = '3some_theme';
+import {
+  clampAttraction,
+  createDemoInitialState,
+  evaluateDemoUserDelta,
+  pickDemoReaction,
+} from './utils/demoBot';
 
 function wsOrigin(): string {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -20,29 +25,15 @@ function wsOrigin(): string {
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<Theme>(() => {
-    try {
-      return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
-    } catch {
-      return 'light';
-    }
-  });
   const [phase, setPhase] = useState<AppPhase>({ kind: 'landing' });
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [roomNotice, setRoomNotice] = useState<string | null>(null);
+  const [inviteCopied, setInviteCopied] = useState(false);
 
   const socketRef = useRef<WebSocket | null>(null);
   const demoTimersRef = useRef<number[]>([]);
-  const lastProfileRef = useRef<{ gender: Gender; age: number } | null>(null);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // Ignore storage errors.
-    }
-  }, [theme]);
+  const copyTimerRef = useRef<number | null>(null);
+  const lastProfileRef = useRef<{ gender: Gender; age: number; name: string } | null>(null);
 
   const clearConnections = useCallback(() => {
     if (socketRef.current) {
@@ -63,7 +54,7 @@ export default function App() {
   useEffect(() => clearConnections, [clearConnections]);
 
   const connectRoom = useCallback(
-    (roomId: string, role: Role, age: number) => {
+    (roomId: string, role: Role, age: number, name: string) => {
       clearConnections();
       setRoomNotice(null);
 
@@ -72,25 +63,25 @@ export default function App() {
         mode: 'live',
         roomId,
         myRole: role,
+        myName: name,
         myAge: age,
         status: 'waiting_peers',
-        members: { [role]: age },
-        scores: { boy1: 0, boy2: 0 },
-        endsAt: null,
+        members: { [role]: { name, age } },
+        attraction: 0,
         messages: [],
       });
 
       const ws = new WebSocket(
-        `${wsOrigin()}/ws/room/${encodeURIComponent(roomId)}?role=${encodeURIComponent(role)}&age=${age}`,
+        `${wsOrigin()}/ws/room/${encodeURIComponent(roomId)}?role=${encodeURIComponent(role)}&age=${age}&name=${encodeURIComponent(name)}`,
       );
       socketRef.current = ws;
 
-      const tickId = window.setInterval(() => {
+      const pingId = window.setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'tick' }));
+          ws.send(JSON.stringify({ type: 'ping' }));
         }
-      }, 2000);
-      demoTimersRef.current.push(tickId);
+      }, 20_000);
+      demoTimersRef.current.push(pingId);
 
       ws.onmessage = (event) => {
         if (typeof event.data !== 'string') return;
@@ -108,8 +99,7 @@ export default function App() {
                   ...prev,
                   status: payload.status,
                   members: payload.members,
-                  scores: payload.scores,
-                  endsAt: payload.endsAt,
+                  attraction: payload.attraction,
                   winner: payload.winner,
                   messages: payload.messages,
                 }
@@ -123,7 +113,7 @@ export default function App() {
             prev.kind === 'room'
               ? {
                   ...prev,
-                  scores: payload.scores,
+                  attraction: payload.attraction,
                   messages: [...prev.messages, payload.message],
                 }
               : prev,
@@ -137,8 +127,7 @@ export default function App() {
               ? {
                   ...prev,
                   status: payload.status,
-                  scores: payload.scores,
-                  endsAt: payload.endsAt,
+                  attraction: payload.attraction,
                   winner: payload.winner,
                   endReason: payload.reason,
                 }
@@ -160,7 +149,7 @@ export default function App() {
           return {
             ...prev,
             status: 'closed',
-            endReason: 'Connection closed. All messages vanished.',
+            endReason: 'Connection closed.',
           };
         });
       };
@@ -169,21 +158,22 @@ export default function App() {
   );
 
   const handleJoinLive = useCallback(
-    (gender: Gender, age: number) => {
+    (gender: Gender, age: number, name: string) => {
       clearConnections();
       setErrorBanner(null);
-      lastProfileRef.current = { gender, age };
+      lastProfileRef.current = { gender, age, name };
 
       setPhase({
         kind: 'lobby',
         gender,
         age,
+        name,
         boysCount: gender === 'boy' ? 1 : 0,
         girlsCount: gender === 'girl' ? 1 : 0,
       });
 
       const ws = new WebSocket(
-        `${wsOrigin()}/ws/lobby?gender=${encodeURIComponent(gender)}&age=${age}`,
+        `${wsOrigin()}/ws/lobby?gender=${encodeURIComponent(gender)}&age=${age}&name=${encodeURIComponent(name)}`,
       );
       socketRef.current = ws;
 
@@ -217,7 +207,7 @@ export default function App() {
         }
 
         if (payload.type === 'matched') {
-          connectRoom(payload.roomId, payload.role, age);
+          connectRoom(payload.roomId, payload.role, age, name);
           return;
         }
 
@@ -229,7 +219,7 @@ export default function App() {
       };
 
       ws.onerror = () => {
-        setErrorBanner('Live lobby requires the Cloudflare Worker backend — try "Try solo demo" locally.');
+        setErrorBanner('Could not reach live lobby — try solo demo.');
         clearConnections();
         setPhase({ kind: 'landing' });
       };
@@ -238,40 +228,25 @@ export default function App() {
   );
 
   const handleStartDemo = useCallback(
-    (gender: Gender, age: number) => {
+    (gender: Gender, age: number, name: string) => {
       clearConnections();
       setErrorBanner(null);
       setRoomNotice(null);
-      lastProfileRef.current = { gender, age };
+      lastProfileRef.current = { gender, age, name };
 
-      const init = createDemoInitialState(gender, age);
+      const init = createDemoInitialState(gender, age, name);
       setPhase({
         kind: 'room',
         mode: 'demo',
         roomId: 'demo',
         myRole: init.myRole,
+        myName: init.myName,
         myAge: age,
         status: 'active',
         members: init.members,
-        scores: init.scores,
-        endsAt: init.endsAt,
+        attraction: init.attraction,
         messages: init.messages,
       });
-
-      const endTimer = window.setTimeout(() => {
-        setPhase((prev) => {
-          if (prev.kind !== 'room' || prev.mode !== 'demo' || prev.status !== 'active') return prev;
-          const winner: 'boy1' | 'boy2' = prev.scores.boy1 >= prev.scores.boy2 ? 'boy1' : 'boy2';
-          return {
-            ...prev,
-            status: 'decided',
-            winner,
-            endsAt: null,
-            endReason: 'Demo round finished.',
-          };
-        });
-      }, 90_000);
-      demoTimersRef.current.push(endTimer);
     },
     [clearConnections],
   );
@@ -287,16 +262,16 @@ export default function App() {
         return;
       }
 
-      // Solo demo mode
       const target = replyToId ? phase.messages.find((m) => m.id === replyToId) : undefined;
-      const scoredFor =
-        phase.myRole === 'girl' && target && (target.senderRole === 'boy1' || target.senderRole === 'boy2')
-          ? target.senderRole
-          : undefined;
+      const userDelta =
+        phase.status === 'active'
+          ? evaluateDemoUserDelta(phase.myRole, text, replyToId, phase.messages)
+          : 0;
 
       const userMsg: ChatMessage = {
-        id: crypto.randomUUID(),
+        id: makeId(),
         senderRole: phase.myRole,
+        senderName: phase.myName,
         senderAge: phase.myAge,
         text,
         replyTo:
@@ -304,51 +279,97 @@ export default function App() {
             ? {
                 id: target.id,
                 senderRole: target.senderRole,
+                senderName: target.senderName ?? phase.members[target.senderRole]?.name ?? 'them',
                 snippet: target.text.length > 72 ? `${target.text.slice(0, 71)}…` : target.text,
               }
             : undefined,
-        scoredFor,
         createdAt: Date.now(),
       };
 
-      const nextScores = { ...phase.scores };
-      if (scoredFor) nextScores[scoredFor] += 1;
-
+      const nextAttraction = clampAttraction(phase.attraction + userDelta);
       const updatedMessages = [...phase.messages, userMsg];
+
+      let nextStatus: RoomStatus = phase.status;
+      let nextWinner = phase.winner;
+      if (nextStatus === 'active') {
+        if (nextAttraction <= -MAX_ATTRACTION) {
+          nextStatus = 'decided';
+          nextWinner = 'boy1';
+        } else if (nextAttraction >= MAX_ATTRACTION) {
+          nextStatus = 'decided';
+          nextWinner = 'boy2';
+        }
+      }
 
       setPhase((prev) =>
         prev.kind === 'room'
           ? {
               ...prev,
-              scores: nextScores,
-              messages: updatedMessages,
+              status: nextStatus,
+              winner: nextWinner,
+              attraction: nextAttraction,
+              messages:
+                nextStatus === 'decided' && prev.status === 'active'
+                  ? [
+                      ...updatedMessages,
+                      {
+                        id: makeId(),
+                        senderRole: 'system',
+                        text:
+                          nextWinner === 'boy1'
+                            ? `${prev.members.boy2?.name ?? 'Kabir'} is out. Just you and ${prev.members.girl?.name ?? 'Mira'}.`
+                            : 'You have no game.',
+                        createdAt: Date.now(),
+                      },
+                    ]
+                  : updatedMessages,
             }
           : prev,
       );
 
-      if (phase.status === 'active' || phase.status === 'sudden_death') {
-        const reaction = pickDemoReaction(phase.myRole, userMsg, updatedMessages);
+      if (nextStatus === 'active') {
+        const reaction = pickDemoReaction(phase.myRole, phase.members, userMsg, updatedMessages);
         const replyTimer = window.setTimeout(() => {
           setPhase((prev) => {
-            if (prev.kind !== 'room' || prev.mode !== 'demo') return prev;
-            if (prev.status === 'closed') return prev;
+            if (prev.kind !== 'room' || prev.mode !== 'demo' || prev.status !== 'active') return prev;
+            const roleKey = reaction.message.senderRole;
             const botMsg: ChatMessage = {
-              id: crypto.randomUUID(),
+              id: makeId(),
               createdAt: Date.now(),
-              senderAge:
-                reaction.message.senderRole !== 'system'
-                  ? prev.members[reaction.message.senderRole]
-                  : undefined,
+              senderAge: roleKey !== 'system' ? prev.members[roleKey]?.age : undefined,
               ...reaction.message,
             };
-            const scoresAfterBot = { ...prev.scores };
-            if (botMsg.scoredFor) {
-              scoresAfterBot[botMsg.scoredFor] += 1;
+            const afterAttraction = clampAttraction(prev.attraction + reaction.attractionDelta);
+            let finalStatus: RoomStatus = prev.status;
+            let finalWinner = prev.winner;
+            const msgs = [...prev.messages, botMsg];
+
+            if (afterAttraction <= -MAX_ATTRACTION) {
+              finalStatus = 'decided';
+              finalWinner = 'boy1';
+              msgs.push({
+                id: makeId(),
+                senderRole: 'system',
+                text: `${prev.members.boy2?.name ?? 'Kabir'} is out. Just you and ${prev.members.girl?.name ?? 'Mira'}.`,
+                createdAt: Date.now(),
+              });
+            } else if (afterAttraction >= MAX_ATTRACTION) {
+              finalStatus = 'decided';
+              finalWinner = 'boy2';
+              msgs.push({
+                id: makeId(),
+                senderRole: 'system',
+                text: 'You have no game.',
+                createdAt: Date.now(),
+              });
             }
+
             return {
               ...prev,
-              scores: scoresAfterBot,
-              messages: [...prev.messages, botMsg],
+              status: finalStatus,
+              winner: finalWinner,
+              attraction: afterAttraction,
+              messages: msgs,
             };
           });
         }, reaction.delayMs);
@@ -358,9 +379,59 @@ export default function App() {
     [phase],
   );
 
+  const handleCopyInvite = useCallback(() => {
+    const shareUrl = window.location.origin;
+    const markCopied = () => {
+      setInviteCopied(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setInviteCopied(false);
+        copyTimerRef.current = null;
+      }, 2000);
+    };
+
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard
+        .writeText(shareUrl)
+        .then(markCopied)
+        .catch(() => {
+          // Fallback copy below if clipboard permission fails.
+          const helper = document.createElement('textarea');
+          helper.value = shareUrl;
+          helper.setAttribute('readonly', '');
+          helper.style.position = 'fixed';
+          helper.style.opacity = '0';
+          document.body.appendChild(helper);
+          helper.select();
+          document.execCommand('copy');
+          document.body.removeChild(helper);
+          markCopied();
+        });
+      return;
+    }
+
+    const helper = document.createElement('textarea');
+    helper.value = shareUrl;
+    helper.setAttribute('readonly', '');
+    helper.style.position = 'fixed';
+    helper.style.opacity = '0';
+    document.body.appendChild(helper);
+    helper.select();
+    document.execCommand('copy');
+    document.body.removeChild(helper);
+    markCopied();
+  }, []);
+
   const handleLeave = useCallback(() => {
     clearConnections();
     setRoomNotice(null);
+    setInviteCopied(false);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
     setPhase({ kind: 'landing' });
   }, [clearConnections]);
 
@@ -371,9 +442,9 @@ export default function App() {
       return;
     }
     if (phase.kind === 'room' && phase.mode === 'demo') {
-      handleStartDemo(profile.gender, profile.age);
+      handleStartDemo(profile.gender, profile.age, profile.name);
     } else {
-      handleJoinLive(profile.gender, profile.age);
+      handleJoinLive(profile.gender, profile.age, profile.name);
     }
   }, [handleJoinLive, handleLeave, handleStartDemo, phase]);
 
@@ -382,8 +453,6 @@ export default function App() {
       <div className="phone-shell">
         {phase.kind === 'landing' && (
           <LandingCard
-            theme={theme}
-            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
             onJoinLive={handleJoinLive}
             onStartDemo={handleStartDemo}
             errorBanner={errorBanner}
@@ -399,31 +468,36 @@ export default function App() {
             </div>
             <h2 className="lobby-title">Finding two others…</h2>
             <p className="lobby-sub">
-              Matching two boys and one girl close in age. You’ll drop straight into the room.
+              Matching you into a room close in age.
             </p>
             <div className="lobby-counts">
               {phase.boysCount} boys · {phase.girlsCount} girls waiting
             </div>
-            <button type="button" className="cancel-btn" onClick={handleLeave}>
-              Cancel
-            </button>
+            <div className="lobby-actions">
+              <button
+                type="button"
+                className="lobby-invite-btn"
+                onClick={handleCopyInvite}
+              >
+                {inviteCopied ? 'Link copied' : 'Copy invite link'}
+              </button>
+              <button type="button" className="cancel-btn" onClick={handleLeave}>
+                Cancel
+              </button>
+            </div>
           </div>
         )}
 
         {phase.kind === 'room' && (
           <ChatRoom
-            mode={phase.mode}
             myRole={phase.myRole}
             status={phase.status}
             members={phase.members}
-            scores={phase.scores}
-            endsAt={phase.endsAt}
+            attraction={phase.attraction}
             winner={phase.winner}
             endReason={phase.endReason}
             messages={phase.messages}
             notice={roomNotice}
-            theme={theme}
-            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
             onSendMessage={handleSendMessage}
             onLeave={handleLeave}
             onRejoin={handleRejoin}

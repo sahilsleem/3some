@@ -1,35 +1,105 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { ChatMessage, Role, RoomMembers, RoomScores, RoomStatus, Theme } from '../types';
-import { roleLabel } from '../utils/demoBot';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  MAX_ATTRACTION,
+  type ChatMessage,
+  type Role,
+  type RoomMembers,
+  type RoomStatus,
+} from '../types';
+import { displayMemberName } from '../utils/demoBot';
+import { SeatAvatar } from './SeatAvatar';
 
 interface ChatRoomProps {
-  mode: 'live' | 'demo';
   myRole: Role;
   status: RoomStatus;
   members: RoomMembers;
-  scores: RoomScores;
-  endsAt: number | null;
+  attraction: number;
   winner?: 'boy1' | 'boy2';
   endReason?: string;
   messages: ChatMessage[];
   notice: string | null;
-  theme: Theme;
-  onToggleTheme: () => void;
   onSendMessage: (text: string, replyToId?: string) => void;
   onLeave: () => void;
   onRejoin: () => void;
 }
 
-function formatClock(msRemaining: number): string {
-  const totalSec = Math.max(0, Math.ceil(msRemaining / 1000));
-  const mins = Math.floor(totalSec / 60);
-  const secs = totalSec % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+function lerpChannel(a: number, b: number, t: number): number {
+  return Math.round(a + (b - a) * t);
+}
+
+/**
+ * Progressive green (ahead) / red (behind) bubble styling across -4..+4 attraction.
+ * Uses direct RGB interpolation so every browser shows clear real-time shift.
+ */
+function momentumStyle(
+  role: 'boy1' | 'boy2',
+  attraction: number,
+  isMine: boolean,
+): React.CSSProperties | undefined {
+  const edge = role === 'boy1' ? -attraction : attraction;
+  if (edge === 0) return undefined;
+
+  const rawRatio = Math.min(1, Math.abs(edge) / MAX_ATTRACTION);
+  const strength = Math.pow(rawRatio, 0.92);
+  const isWinning = edge > 0;
+
+  if (isMine) {
+    const base: [number, number, number] = [39, 37, 36];
+    const target: [number, number, number] = isWinning ? [28, 126, 78] : [170, 48, 42];
+    const r = lerpChannel(base[0], target[0], strength);
+    const g = lerpChannel(base[1], target[1], strength);
+    const b = lerpChannel(base[2], target[2], strength);
+    return {
+      backgroundColor: `rgb(${r}, ${g}, ${b})`,
+      borderColor: 'transparent',
+    };
+  }
+
+  const rgb = isWinning ? '38, 138, 88' : '188, 58, 50';
+  const bgAlpha = 0.08 + strength * 0.25;
+  const borderAlpha = 0.24 + strength * 0.52;
+
+  return {
+    backgroundColor: `rgba(${rgb}, ${bgAlpha.toFixed(3)})`,
+    borderColor: `rgba(${rgb}, ${borderAlpha.toFixed(3)})`,
+  };
+}
+
+function seatPillStyle(
+  role: 'boy1' | 'boy2',
+  attraction: number,
+  winner: 'boy1' | 'boy2' | undefined,
+): React.CSSProperties | undefined {
+  const effectiveEdge =
+    winner === role
+      ? MAX_ATTRACTION
+      : winner && winner !== role
+        ? -MAX_ATTRACTION
+        : role === 'boy1'
+          ? -attraction
+          : attraction;
+
+  if (effectiveEdge === 0) return undefined;
+
+  const rawRatio = Math.min(1, Math.abs(effectiveEdge) / MAX_ATTRACTION);
+  const strength = Math.pow(rawRatio, 0.92);
+  const isWinning = effectiveEdge > 0;
+  const rgb = isWinning ? '34, 134, 84' : '186, 56, 48';
+
+  return {
+    backgroundColor: `rgba(${rgb}, ${(0.12 + strength * 0.24).toFixed(3)})`,
+    borderColor: `rgba(${rgb}, ${(0.32 + strength * 0.5).toFixed(3)})`,
+    color: `rgba(${rgb}, ${(0.84 + strength * 0.16).toFixed(3)})`,
+  };
 }
 
 interface SwipeMessageProps {
   msg: ChatMessage;
   myRole: Role;
+  members: RoomMembers;
+  attraction: number;
+  isFirstInGroup: boolean;
+  isLastInGroup: boolean;
   isHighlighted: boolean;
   onReply: (msg: ChatMessage) => void;
   onJumpToMessage: (messageId: string) => void;
@@ -38,6 +108,10 @@ interface SwipeMessageProps {
 function SwipeMessageRow({
   msg,
   myRole,
+  members,
+  attraction,
+  isFirstInGroup,
+  isLastInGroup,
   isHighlighted,
   onReply,
   onJumpToMessage,
@@ -47,11 +121,16 @@ function SwipeMessageRow({
   const triggeredRef = useRef(false);
 
   if (msg.senderRole === 'system') {
-    return <div className="system-line">{msg.text}</div>;
+    return <div className="ig-join-line">{msg.text}</div>;
   }
 
   const isMine = msg.senderRole === myRole;
   const isGirl = msg.senderRole === 'girl';
+  const senderLabel = displayMemberName(msg.senderRole, members, msg.senderName);
+  const bubbleTint =
+    msg.senderRole === 'boy1' || msg.senderRole === 'boy2'
+      ? momentumStyle(msg.senderRole, attraction, isMine)
+      : undefined;
 
   const handleTouchStart = (e: React.TouchEvent) => {
     const touch = e.touches[0];
@@ -68,7 +147,6 @@ function SwipeMessageRow({
     const dx = touch.clientX - start.x;
     const dy = Math.abs(touch.clientY - start.y);
 
-    // Cancel swipe if the user is scrolling vertically.
     if (dy > 24 && Math.abs(dx) < dy) {
       touchStartRef.current = null;
       setDragX(0);
@@ -76,9 +154,9 @@ function SwipeMessageRow({
     }
 
     if (dx > 8) {
-      const clamped = Math.min(58, dx * 0.7);
+      const clamped = Math.min(54, dx * 0.7);
       setDragX(clamped);
-      if (clamped >= 44 && !triggeredRef.current) {
+      if (clamped >= 40 && !triggeredRef.current) {
         triggeredRef.current = true;
       }
     }
@@ -93,10 +171,23 @@ function SwipeMessageRow({
     setDragX(0);
   };
 
+  const replyTargetName = msg.replyTo
+    ? msg.replyTo.senderRole === myRole
+      ? 'you'
+      : displayMemberName(msg.replyTo.senderRole, members, msg.replyTo.senderName)
+    : '';
+
+  const showOutsideName = !isMine && (isFirstInGroup || Boolean(msg.replyTo));
+
+  const groupClass = `${isFirstInGroup ? 'is-group-start' : 'is-group-mid'} ${isLastInGroup ? 'is-group-end' : ''}`;
+
   return (
-    <div id={`msg-${msg.id}`} className={`msg-row ${isMine ? 'is-mine' : ''}`}>
+    <div
+      id={`msg-${msg.id}`}
+      className={`ig-row ${isMine ? 'is-mine' : 'is-theirs'} ${isFirstInGroup ? 'has-gap' : 'is-stacked'}`}
+    >
       <div
-        className="msg-swipe-track"
+        className="ig-swipe-wrap"
         style={{
           transform: dragX > 0 ? `translateX(${dragX}px)` : undefined,
           transition: dragX === 0 ? 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
@@ -110,75 +201,82 @@ function SwipeMessageRow({
           <span
             className="swipe-reply-hint"
             style={{
-              opacity: Math.min(1, dragX / 42),
-              transform: `scale(${0.75 + Math.min(0.35, dragX / 120)})`,
+              opacity: Math.min(1, dragX / 38),
+              transform: `scale(${0.75 + Math.min(0.35, dragX / 110)})`,
             }}
             aria-hidden="true"
           >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
               <path d="M9 14 4 9l5-5" />
               <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
             </svg>
           </span>
         )}
 
-        <div className={`bubble ${isMine ? 'is-mine' : ''} ${isGirl ? 'is-girl' : ''} ${isHighlighted ? 'is-highlighted' : ''}`}>
-          <div className="bubble-meta">
-            <span className="bubble-sender">
-              {roleLabel(msg.senderRole, myRole)}
-              {msg.senderAge ? ` · ${msg.senderAge}` : ''}
-            </span>
-            {msg.scoredFor && (
-              <span className="score-badge">
-                +1 {msg.scoredFor === myRole ? 'you' : roleLabel(msg.scoredFor, myRole)}
-              </span>
+        {!isMine && (
+          <div className="ig-avatar-col">
+            {isLastInGroup ? (
+              <SeatAvatar role={msg.senderRole} size={24} />
+            ) : (
+              <span className="ig-avatar-spacer" aria-hidden="true" />
             )}
           </div>
+        )}
 
-          {msg.replyTo && (
-            <button
-              type="button"
-              className="reply-quote"
-              onClick={() => onJumpToMessage(msg.replyTo!.id)}
-            >
-              <span className="reply-quote-author">{roleLabel(msg.replyTo.senderRole, myRole)}</span>
-              <span className="reply-quote-text">{msg.replyTo.snippet}</span>
-            </button>
+        <div className="ig-msg-col">
+          {msg.replyTo ? (
+            <div className={`ig-reply-context ${isMine ? 'is-mine' : ''}`}>
+              <span className="ig-reply-who">
+                {isMine ? `You replied to ${replyTargetName}` : `${senderLabel} replied to ${replyTargetName}`}
+              </span>
+              <button
+                type="button"
+                className="ig-quoted-pill"
+                onClick={() => onJumpToMessage(msg.replyTo!.id)}
+              >
+                {msg.replyTo.snippet}
+              </button>
+            </div>
+          ) : (
+            showOutsideName && <span className="ig-sender-name">{senderLabel}</span>
           )}
 
-          <p className="bubble-text">{msg.text}</p>
-        </div>
+          <div className="ig-bubble-line">
+            <div
+              className={`ig-bubble ${groupClass} ${isMine ? 'is-mine' : ''} ${isGirl ? 'is-girl' : ''} ${isHighlighted ? 'is-highlighted' : ''}`}
+              style={bubbleTint}
+            >
+              <p className="ig-text">{msg.text}</p>
+            </div>
 
-        <button
-          type="button"
-          className="reply-action-btn"
-          aria-label={`Reply to ${roleLabel(msg.senderRole, myRole)}`}
-          onClick={() => onReply(msg)}
-          title="Reply"
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M9 14 4 9l5-5" />
-            <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
-          </svg>
-        </button>
+            <button
+              type="button"
+              className="reply-action-btn"
+              aria-label={`Reply to ${senderLabel}`}
+              onClick={() => onReply(msg)}
+              title="Reply"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M9 14 4 9l5-5" />
+                <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
 export function ChatRoom({
-  mode,
   myRole,
   status,
   members,
-  scores,
-  endsAt,
+  attraction,
   winner,
   endReason,
   messages,
   notice,
-  theme,
-  onToggleTheme,
   onSendMessage,
   onLeave,
   onRejoin,
@@ -186,15 +284,9 @@ export function ChatRoom({
   const [draft, setDraft] = useState('');
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
-    return () => window.clearInterval(id);
-  }, []);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -203,18 +295,10 @@ export function ChatRoom({
     }
   }, [messages.length]);
 
-  const timeLabel = useMemo(() => {
-    if (status === 'waiting_peers') return 'joining…';
-    if (status === 'sudden_death') return 'Sudden death';
-    if (status === 'decided') return '2-way chat';
-    if (status === 'closed') return 'ended';
-    if (!endsAt) return '02:30';
-    return formatClock(endsAt - nowMs);
-  }, [endsAt, nowMs, status]);
-
   const isSmoked = status === 'decided' && winner && myRole !== 'girl' && myRole !== winner;
   const isClosed = status === 'closed';
-  const composerDisabled = Boolean(isSmoked || isClosed);
+  const isWaitingPeers = status === 'waiting_peers';
+  const composerDisabled = Boolean(isSmoked || isClosed || isWaitingPeers);
 
   const handleSelectReply = (msg: ChatMessage) => {
     if (msg.senderRole === 'system') return;
@@ -239,169 +323,182 @@ export function ChatRoom({
     setReplyingTo(null);
   };
 
-  const boy1Lead = scores.boy1 > scores.boy2 || winner === 'boy1';
-  const boy2Lead = scores.boy2 > scores.boy1 || winner === 'boy2';
+  const boy1Name = members.boy1?.name ?? '…';
+  const boy2Name = members.boy2?.name ?? '…';
+  const girlName = members.girl?.name ?? '…';
+
+  const effectiveAttraction =
+    winner === 'boy1'
+      ? -MAX_ATTRACTION
+      : winner === 'boy2'
+        ? MAX_ATTRACTION
+        : attraction;
+  const rawRatio = effectiveAttraction === 0 ? 0 : Math.min(1, Math.abs(effectiveAttraction) / MAX_ATTRACTION);
+  const easedPull = Math.pow(rawRatio, 0.92) * Math.sign(effectiveAttraction);
+  const girlLeftPct = 50 + easedPull * 31;
+  const girlTinted = Math.abs(easedPull) > 0.05;
 
   return (
-    <>
-      <header className="chat-header">
-        <div className="chat-header-top">
-          <button type="button" className="wordmark" onClick={onLeave} title="Leave room">
+    <div className="chat-shell">
+      <header className="chat-floating-top">
+        <div className="chat-top-row">
+          <button type="button" className="wordmark" onClick={onLeave} title="Leave chat">
             <span className="wordmark-text">
               <span className="wordmark-num">3</span>some
             </span>
           </button>
-
-          <span className={`timer-pill ${status === 'sudden_death' ? 'is-hot' : ''}`}>
-            {mode === 'demo' ? `demo · ${timeLabel}` : timeLabel}
-          </span>
-
-          <div className="header-actions">
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={onToggleTheme}
-              aria-label="Toggle theme"
-            >
-              {theme === 'dark' ? (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2" />
-                </svg>
-              ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                </svg>
-              )}
-            </button>
-
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={onLeave}
-              aria-label="Leave chat"
-              title="Leave chat"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M18 6 6 18M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
         </div>
 
-        <div className="scoreboard" aria-label="Reply score">
-          <div className={`score-seat ${boy1Lead ? 'is-leading' : ''}`}>
-            <span className="score-seat-name">
-              {myRole === 'boy1' ? 'You' : 'Boy 1'}
-              {members.boy1 ? ` · ${members.boy1}` : ''}
-            </span>
-            <span className="score-seat-val">{scores.boy1}</span>
-          </div>
-
-          <span className="girl-chip">
-            {myRole === 'girl' ? 'you decide' : `Girl${members.girl ? ` · ${members.girl}` : ''}`}
+        <div className="magnet-float-bar" aria-label="Attraction momentum">
+          <span
+            className="seat-pill seat-boy"
+            style={seatPillStyle('boy1', attraction, winner)}
+          >
+            <SeatAvatar role="boy1" size={18} />
+            <span className="seat-label">{boy1Name}</span>
           </span>
 
-          <div className={`score-seat ${boy2Lead ? 'is-leading' : ''}`}>
-            <span className="score-seat-name">
-              {myRole === 'boy2' ? 'You' : 'Boy 2'}
-              {members.boy2 ? ` · ${members.boy2}` : ''}
+          <div className="magnet-rail">
+            <span className="magnet-line" aria-hidden="true" />
+            <span
+              className={`seat-pill seat-girl ${girlTinted ? 'is-pulled' : ''}`}
+              style={{ left: `${girlLeftPct}%` }}
+            >
+              <SeatAvatar role="girl" size={18} />
+              <span className="seat-label">{girlName}</span>
             </span>
-            <span className="score-seat-val">{scores.boy2}</span>
           </div>
+
+          <span
+            className="seat-pill seat-boy"
+            style={seatPillStyle('boy2', attraction, winner)}
+          >
+            <SeatAvatar role="boy2" size={18} />
+            <span className="seat-label">{boy2Name}</span>
+          </span>
         </div>
       </header>
 
       <div ref={scrollRef} className="chat-scroll">
-        {messages.map((msg) => (
-          <SwipeMessageRow
-            key={msg.id}
-            msg={msg}
-            myRole={myRole}
-            isHighlighted={highlightedId === msg.id}
-            onReply={handleSelectReply}
-            onJumpToMessage={handleJump}
-          />
-        ))}
+        {messages.map((msg, idx) => {
+          const prev = idx > 0 ? messages[idx - 1] : undefined;
+          const next = idx < messages.length - 1 ? messages[idx + 1] : undefined;
+          const isFirstInGroup =
+            msg.senderRole === 'system' ||
+            !prev ||
+            prev.senderRole !== msg.senderRole;
+          const isLastInGroup =
+            msg.senderRole === 'system' ||
+            !next ||
+            next.senderRole !== msg.senderRole ||
+            Boolean(next.replyTo);
+
+          return (
+            <SwipeMessageRow
+              key={msg.id}
+              msg={msg}
+              myRole={myRole}
+              members={members}
+              attraction={attraction}
+              isFirstInGroup={isFirstInGroup}
+              isLastInGroup={isLastInGroup}
+              isHighlighted={highlightedId === msg.id}
+              onReply={handleSelectReply}
+              onJumpToMessage={handleJump}
+            />
+          );
+        })}
       </div>
 
-      <div className="composer-wrap">
-        {notice && <div className="inline-banner">{notice}</div>}
+      <div className="tg-composer-wrap">
+        <div className="tg-composer-inner">
+          {notice && <div className="inline-banner">{notice}</div>}
 
-        {replyingTo && replyingTo.senderRole !== 'system' && (
-          <div className="reply-banner">
-            <div className="reply-banner-copy">
-              <span className="reply-banner-title">
-                Replying to {roleLabel(replyingTo.senderRole, myRole)}
-              </span>
-              <span className="reply-banner-snippet">{replyingTo.text}</span>
+          {replyingTo && replyingTo.senderRole !== 'system' && (
+            <div className="tg-reply-dock">
+              <div className="tg-reply-copy">
+                <span className="tg-reply-author">
+                  Reply to {displayMemberName(replyingTo.senderRole, members, replyingTo.senderName)}
+                </span>
+                <span className="tg-reply-snippet">{replyingTo.text}</span>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setReplyingTo(null)}
+                aria-label="Cancel reply"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
             </div>
+          )}
+
+          <form className="tg-bar" onSubmit={handleSubmit}>
             <button
               type="button"
-              className="icon-btn"
-              onClick={() => setReplyingTo(null)}
-              aria-label="Cancel reply"
+              className="tg-leave-circle"
+              onClick={onLeave}
+              aria-label="Leave chat"
+              title="Leave chat"
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M18 6 6 18M6 6l12 12" />
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 21h4a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-4" />
+                <polyline points="8 17 3 12 8 7" />
+                <line x1="3" y1="12" x2="15" y2="12" />
               </svg>
             </button>
-          </div>
-        )}
 
-        <form className="composer-form" onSubmit={handleSubmit}>
-          <input
-            ref={inputRef}
-            type="text"
-            className="composer-input"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={
-              myRole === 'girl'
-                ? 'Swipe right on a message to reply & score…'
-                : 'Write something worth a reply…'
-            }
-            maxLength={360}
-            disabled={composerDisabled}
-          />
-          <button
-            type="submit"
-            className="send-btn"
-            aria-label="Send message"
-            disabled={composerDisabled || draft.trim().length === 0}
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
-              <path d="M12 19V5M5 12l7-7 7 7" />
-            </svg>
-          </button>
-        </form>
+            <div className="tg-pill-field">
+              <input
+                ref={inputRef}
+                type="text"
+                className="tg-input"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={isWaitingPeers ? 'Joining room…' : 'Message'}
+                maxLength={360}
+                disabled={composerDisabled}
+              />
+            </div>
+
+            <button
+              type="submit"
+              className={`tg-send-btn ${draft.trim().length > 0 ? 'is-ready' : ''}`}
+              aria-label="Send"
+              disabled={composerDisabled || draft.trim().length === 0}
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M3.4 20.4 20.85 12.92a1 1 0 0 0 0-1.84L3.4 3.6a1 1 0 0 0-1.39 1.07l1.04 5.66c.08.45.45.8.91.85l9.19 1.02-9.19 1.02a1 1 0 0 0-.91.85l-1.04 5.66a1 1 0 0 0 1.39 1.07Z" />
+              </svg>
+            </button>
+          </form>
+        </div>
       </div>
 
       {(isSmoked || isClosed) && (
         <div className="end-overlay" role="dialog" aria-modal="true">
           <div className="end-card">
-            <span className="end-kicker">
-              {isSmoked ? 'Round ended' : 'Room wiped'}
-            </span>
             <h2 className="end-title">
-              {isSmoked ? 'You got smoked.' : 'Nothing left here.'}
+              {isSmoked ? 'You have no game.' : 'Room closed.'}
             </h2>
-            <p className="end-copy">
-              {isSmoked
-                ? `She replied more to the other guy (${scores.boy1} – ${scores.boy2}). All messages vanish the moment you go.`
-                : endReason ?? 'Someone left the room. Every message has been permanently deleted.'}
-            </p>
+            {!isSmoked && (
+              <p className="end-copy">
+                {endReason ?? 'Someone left the room.'}
+              </p>
+            )}
             <div className="end-actions">
-              <button type="button" className="join-btn" onClick={onRejoin}>
-                Find another room
+              <button type="button" className="liquid-cta-btn" onClick={onRejoin}>
+                Try again
               </button>
               <button type="button" className="cancel-btn" onClick={onLeave}>
-                Back to start
+                Back
               </button>
             </div>
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

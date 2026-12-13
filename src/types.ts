@@ -1,48 +1,58 @@
 export type Gender = 'boy' | 'girl';
 export type Role = 'boy1' | 'boy2' | 'girl';
-export type RoomStatus = 'waiting_peers' | 'active' | 'sudden_death' | 'decided' | 'closed';
-export type Theme = 'light' | 'dark';
+export type RoomStatus = 'waiting_peers' | 'active' | 'decided' | 'closed';
+
+export const MAX_ATTRACTION = 1;
+
+export function makeId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export interface MemberInfo {
+  name: string;
+  age: number;
+}
+
+export interface RoomMembers {
+  boy1?: MemberInfo;
+  boy2?: MemberInfo;
+  girl?: MemberInfo;
+}
 
 export interface ReplyPreview {
   id: string;
   senderRole: Role;
+  senderName: string;
   snippet: string;
 }
 
 export interface ChatMessage {
   id: string;
   senderRole: Role | 'system';
+  senderName?: string;
   senderAge?: number;
   text: string;
   replyTo?: ReplyPreview;
-  scoredFor?: 'boy1' | 'boy2';
   createdAt: number;
-}
-
-export interface RoomMembers {
-  boy1?: number;
-  boy2?: number;
-  girl?: number;
-}
-
-export interface RoomScores {
-  boy1: number;
-  boy2: number;
 }
 
 export type AppPhase =
   | { kind: 'landing' }
-  | { kind: 'lobby'; gender: Gender; age: number; boysCount: number; girlsCount: number }
+  | { kind: 'lobby'; gender: Gender; age: number; name: string; boysCount: number; girlsCount: number }
   | {
       kind: 'room';
       mode: 'live' | 'demo';
       roomId: string;
       myRole: Role;
+      myName: string;
       myAge: number;
       status: RoomStatus;
       members: RoomMembers;
-      scores: RoomScores;
-      endsAt: number | null;
+      /** -5 (fully boy1) .. 0 (center) .. +5 (fully boy2) */
+      attraction: number;
       winner?: 'boy1' | 'boy2';
       endReason?: string;
       messages: ChatMessage[];
@@ -60,17 +70,15 @@ export type RoomServerEvent =
       roomId: string;
       status: RoomStatus;
       members: RoomMembers;
-      scores: RoomScores;
-      endsAt: number | null;
+      attraction: number;
       winner?: 'boy1' | 'boy2';
       messages: ChatMessage[];
     }
-  | { type: 'message'; message: ChatMessage; scores: RoomScores }
+  | { type: 'message'; message: ChatMessage; attraction: number }
   | {
       type: 'status_update';
       status: RoomStatus;
-      scores: RoomScores;
-      endsAt: number | null;
+      attraction: number;
       winner?: 'boy1' | 'boy2';
       reason?: string;
     }

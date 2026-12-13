@@ -1,128 +1,129 @@
 import React, { useState } from 'react';
-import type { Gender, Theme } from '../types';
+import type { Gender } from '../types';
 
 interface LandingCardProps {
-  theme: Theme;
-  onToggleTheme: () => void;
-  onJoinLive: (gender: Gender, age: number) => void;
-  onStartDemo: (gender: Gender, age: number) => void;
+  onJoinLive: (gender: Gender, age: number, name: string) => void;
+  onStartDemo: (gender: Gender, age: number, name: string) => void;
   errorBanner: string | null;
 }
 
 export function LandingCard({
-  theme,
-  onToggleTheme,
   onJoinLive,
   onStartDemo,
   errorBanner,
 }: LandingCardProps) {
-  const [gender, setGender] = useState<Gender | null>(null);
-  const [ageRaw, setAgeRaw] = useState('21');
+  const [gender, setGender] = useState<Gender>('boy');
+  const [name, setName] = useState('');
+  const [ageRaw, setAgeRaw] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
-  const validateAndRun = (callback: (g: Gender, a: number) => void) => {
-    if (!gender) {
-      setFormError('Pick Boy or Girl first.');
-      return;
-    }
+  const parseValidAge = (): number | null => {
     const parsedAge = Number.parseInt(ageRaw, 10);
     if (!Number.isFinite(parsedAge) || parsedAge < 18 || parsedAge > 99) {
-      setFormError('Enter an age between 18 and 99.');
-      return;
+      return null;
     }
-    setFormError(null);
-    callback(gender, parsedAge);
+    return parsedAge;
+  };
+
+  const resolveName = (required: boolean): string | null => {
+    const cleaned = name.replace(/[\r\n\t]/g, ' ').trim().slice(0, 18);
+    if (cleaned.length > 0) return cleaned;
+    if (required) return null;
+    return gender === 'girl' ? 'Mira' : 'Sahil';
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    validateAndRun(onJoinLive);
+    const chosenName = resolveName(true);
+    if (!chosenName) {
+      setFormError('Enter your name first.');
+      return;
+    }
+    const validAge = parseValidAge();
+    if (validAge === null) {
+      setFormError('Enter your age (18+).');
+      return;
+    }
+    setFormError(null);
+    onJoinLive(gender, validAge, chosenName);
+  };
+
+  const handleDemoClick = () => {
+    setFormError(null);
+    const chosenName = resolveName(false) ?? 'Sahil';
+    const validAge = parseValidAge() ?? 21;
+    onStartDemo(gender, validAge, chosenName);
   };
 
   return (
-    <>
-      <header className="topbar">
-        <button type="button" className="wordmark" aria-label="3some home">
-          <span className="wordmark-text">
-            <span className="wordmark-num">3</span>some
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onToggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
-        >
-          {theme === 'dark' ? (
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-            </svg>
-          ) : (
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
-          )}
-        </button>
-      </header>
-
-      <main className="landing-body">
-        <section className="hero-copy">
-          <h1 className="hero-headline">
-            two boys, one girl,
-            <br />
-            <em>one stays.</em>
-          </h1>
-          <p className="hero-sub">
-            Three strangers drop into one live chat. Only replies from her score points — when time
-            runs out, one boy stays with her and the other gets smoked. Zero accounts, nothing saved
-            after you leave.
-          </p>
-        </section>
-
-        <form className="entry-card" onSubmit={handleSubmit} noValidate>
-          <div>
-            <span className="field-label">You are</span>
-            <div className="gender-grid" role="radiogroup" aria-label="Select gender">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={gender === 'boy'}
-                className={`gender-pill ${gender === 'boy' ? 'is-selected' : ''}`}
-                onClick={() => {
-                  setGender('boy');
-                  setFormError(null);
-                }}
-              >
-                <span className="gender-title">Boy</span>
-                <span className="gender-hint">Earn her replies</span>
-              </button>
-
-              <button
-                type="button"
-                role="radio"
-                aria-checked={gender === 'girl'}
-                className={`gender-pill ${gender === 'girl' ? 'is-selected' : ''}`}
-                onClick={() => {
-                  setGender('girl');
-                  setFormError(null);
-                }}
-              >
-                <span className="gender-title">Girl</span>
-                <span className="gender-hint">Reply picks the winner</span>
-              </button>
-            </div>
+    <div className="landing-page">
+      <main className="landing-main">
+        <section className="hero-section">
+          <div className="brand-pill">
+            <span className="brand-badge-mark" aria-hidden="true">
+              <span className="mark-dot mark-green" />
+              <span className="mark-dot mark-warm" />
+              <span className="mark-dot mark-red" />
+            </span>
+            <span className="brand-pill-name">
+              <span className="brand-num">3</span>
+              <span className="brand-rest">some</span>
+            </span>
           </div>
 
-          <div>
-            <label htmlFor="age-input" className="field-label">
-              Age
-            </label>
-            <div className="age-row">
+          <h1 className="ts-headline">Two guys. One girl.</h1>
+          <p className="ts-sub">
+            Impress the girl before the other guy does. Keep her replying to pull her to your side.
+            Only one stays, the other gets smoked.
+          </p>
+
+          <form className="ts-entry" onSubmit={handleSubmit} noValidate>
+            <div className="iam-row">
+              <span className="iam-label">I am</span>
+              <div className="glass-toggle" role="radiogroup" aria-label="I am">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={gender === 'boy'}
+                  className={`glass-toggle-opt ${gender === 'boy' ? 'is-selected' : ''}`}
+                  onClick={() => {
+                    setGender('boy');
+                    setFormError(null);
+                  }}
+                >
+                  Boy
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={gender === 'girl'}
+                  className={`glass-toggle-opt ${gender === 'girl' ? 'is-selected' : ''}`}
+                  onClick={() => {
+                    setGender('girl');
+                    setFormError(null);
+                  }}
+                >
+                  Girl
+                </button>
+              </div>
+            </div>
+
+            <div className="ts-inputs-bar">
               <input
-                id="age-input"
+                type="text"
+                className="glass-pill-input glass-pill-name"
+                value={name}
+                maxLength={18}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setFormError(null);
+                }}
+                placeholder="Your name"
+                aria-label="Your name"
+                autoComplete="nickname"
+              />
+
+              <input
                 type="number"
                 inputMode="numeric"
                 min={18}
@@ -132,38 +133,64 @@ export function LandingCard({
                   setAgeRaw(e.target.value);
                   setFormError(null);
                 }}
-                className="age-input"
-                placeholder="21"
+                className="glass-pill-input glass-pill-age"
+                placeholder="Enter your age"
+                aria-label="Your age"
               />
-              <span className="age-note">18+ · nothing stored</span>
             </div>
-          </div>
 
-          {(formError || errorBanner) && (
-            <p className="form-error" role="alert">
-              {formError ?? errorBanner}
-            </p>
-          )}
+            {(formError || errorBanner) && (
+              <p className="form-error" role="alert">
+                {formError ?? errorBanner}
+              </p>
+            )}
 
-          <button type="submit" className="join-btn">
-            Join chat
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M5 12h14M13 5l7 7-7 7" />
-            </svg>
-          </button>
-        </form>
+            <div className="ts-cta-group">
+              <button type="submit" className="liquid-cta-btn">
+                <span>Start Chatting</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                  <path d="M5 12h14M13 5l7 7-7 7" />
+                </svg>
+              </button>
 
-        <div className="landing-foot">
-          <span>No tracking · wiped on exit</span>
-          <button
-            type="button"
-            className="text-link-btn"
-            onClick={() => validateAndRun(onStartDemo)}
-          >
-            Try solo demo
-          </button>
-        </div>
+              <button type="button" className="liquid-ghost-btn" onClick={handleDemoClick}>
+                Try solo demo
+              </button>
+            </div>
+          </form>
+        </section>
       </main>
-    </>
+
+      <footer className="site-footer">
+        <span className="footer-credit">Made by Sahil Saleem</span>
+        <div className="footer-follow">
+          <span>Follow us</span>
+          <a
+            href="https://x.com/sahilsleem"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Follow on X"
+            title="X (@sahilsleem)"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+            </svg>
+          </a>
+          <a
+            href="https://instagram.com/sahilsleem"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Follow on Instagram"
+            title="Instagram (@sahilsleem)"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+              <circle cx="12" cy="12" r="4" />
+              <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+            </svg>
+          </a>
+        </div>
+      </footer>
+    </div>
   );
 }
