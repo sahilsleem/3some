@@ -3,13 +3,11 @@ import type { Gender } from '../types';
 
 interface LandingCardProps {
   onJoinLive: (gender: Gender, age: number, name: string) => void;
-  onStartDemo: (gender: Gender, age: number, name: string) => void;
   errorBanner: string | null;
 }
 
 export function LandingCard({
   onJoinLive,
-  onStartDemo,
   errorBanner,
 }: LandingCardProps) {
   const [gender, setGender] = useState<Gender>('boy');
@@ -25,16 +23,14 @@ export function LandingCard({
     return parsedAge;
   };
 
-  const resolveName = (required: boolean): string | null => {
+  const resolveName = (): string | null => {
     const cleaned = name.replace(/[\r\n\t]/g, ' ').trim().slice(0, 18);
-    if (cleaned.length > 0) return cleaned;
-    if (required) return null;
-    return gender === 'girl' ? 'Mira' : 'Sahil';
+    return cleaned.length > 0 ? cleaned : null;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const chosenName = resolveName(true);
+    const chosenName = resolveName();
     if (!chosenName) {
       setFormError('Enter your name first.');
       return;
@@ -46,13 +42,6 @@ export function LandingCard({
     }
     setFormError(null);
     onJoinLive(gender, validAge, chosenName);
-  };
-
-  const handleDemoClick = () => {
-    setFormError(null);
-    const chosenName = resolveName(false) ?? 'Sahil';
-    const validAge = parseValidAge() ?? 21;
-    onStartDemo(gender, validAge, chosenName);
   };
 
   return (
@@ -151,10 +140,6 @@ export function LandingCard({
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
                   <path d="M5 12h14M13 5l7 7-7 7" />
                 </svg>
-              </button>
-
-              <button type="button" className="liquid-ghost-btn" onClick={handleDemoClick}>
-                Try solo demo
               </button>
             </div>
           </form>

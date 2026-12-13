@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  displayMemberName,
   MAX_ATTRACTION,
   type ChatMessage,
   type Role,
   type RoomMembers,
   type RoomStatus,
 } from '../types';
-import { displayMemberName } from '../utils/demoBot';
 import { SeatAvatar } from './SeatAvatar';
 
 interface ChatRoomProps {
