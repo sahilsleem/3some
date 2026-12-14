@@ -26,6 +26,7 @@ export default function App() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [roomNotice, setRoomNotice] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
+  const [activeUsers, setActiveUsers] = useState<number | null>(null);
 
   const socketRef = useRef<WebSocket | null>(null);
   const pingIntervalRef = useRef<number | null>(null);
@@ -49,6 +50,44 @@ export default function App() {
   }, []);
 
   useEffect(() => clearConnections, [clearConnections]);
+
+  useEffect(() => {
+    if (phase.kind !== 'landing') return;
+    let disposed = false;
+    let pingId: number | null = null;
+    const watchWs = new WebSocket(`${wsOrigin()}/ws/lobby?watch=1`);
+
+    watchWs.onopen = () => {
+      pingId = window.setInterval(() => {
+        if (watchWs.readyState === WebSocket.OPEN) {
+          watchWs.send(JSON.stringify({ type: 'ping' }));
+        }
+      }, 25_000);
+    };
+
+    watchWs.onmessage = (event) => {
+      if (disposed || typeof event.data !== 'string') return;
+      try {
+        const payload = JSON.parse(event.data) as LobbyServerEvent;
+        if (payload.type === 'active_count' && typeof payload.count === 'number') {
+          setActiveUsers(Math.max(1, payload.count));
+        }
+      } catch {
+        // Ignore malformed presence events.
+      }
+    };
+
+    return () => {
+      disposed = true;
+      if (pingId !== null) window.clearInterval(pingId);
+      try {
+        watchWs.onclose = null;
+        watchWs.close();
+      } catch {
+        // Ignore cleanup close failures.
+      }
+    };
+  }, [phase.kind]);
 
   const connectRoom = useCallback(
     (roomId: string, role: Role, age: number, name: string) => {
@@ -299,6 +338,7 @@ export default function App() {
           <LandingCard
             onJoinLive={handleJoinLive}
             errorBanner={errorBanner}
+            activeUsers={activeUsers}
           />
         )}
 
