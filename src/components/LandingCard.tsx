@@ -69,17 +69,19 @@ export function LandingCard({
               <span className="mark-dot mark-warm" />
               <span className="mark-dot mark-red" />
             </span>
-            <span className="brand-pill-name">
-              <span className="brand-num">3</span>
-              <span className="brand-rest">some</span>
-            </span>
-            <span className="brand-pill-sep" aria-hidden="true" />
-            <span className="brand-live" aria-live="polite">
-              <span
-                className={`presence-dot ${activeUsers === 0 ? 'is-idle' : ''}`}
-                aria-hidden="true"
-              />
-              <span>{activeUsers === 0 ? '0 active' : `${activeUsers} live`}</span>
+            <span className="brand-text-wrap">
+              <span className="brand-pill-name">
+                <span className="brand-num">3</span>
+                <span className="brand-rest">some</span>
+              </span>
+              <span className="brand-pill-sep" aria-hidden="true" />
+              <span className="brand-live" aria-live="polite">
+                <span
+                  className={`presence-dot ${activeUsers === 0 ? 'is-idle' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{activeUsers === 0 ? '0 active' : `${activeUsers} live`}</span>
+              </span>
             </span>
           </div>
 

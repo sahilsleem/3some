@@ -163,18 +163,12 @@ a {
   text-align: center;
 }
 
-/* TwoStrangers-style floating top brand badge rendered in Liquid Glass */
+/* Floating brand lockup: Liquid Glass pill only around the 3 dots, boxless text with color-shifting underline */
 .brand-pill {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 5px 14px 5px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--glass-border);
-  background: var(--glass-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: var(--glass-shadow);
+  gap: 10px;
+  padding: 2px 4px;
   margin-bottom: 24px;
   animation:
     heroPillIn 0.62s cubic-bezier(0.22, 1, 0.36, 1) both,
@@ -187,15 +181,48 @@ a {
 }
 
 .brand-badge-mark {
-  width: 28px;
+  width: 34px;
   height: 28px;
   border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--glass-shadow);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2.5px;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.brand-text-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding-bottom: 5px;
+}
+
+.brand-text-wrap::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    #2a8a5c 0%,
+    var(--accent-warm) 33%,
+    #bc3e36 66%,
+    #2a8a5c 100%
+  );
+  background-size: 260% 100%;
+  opacity: 0.88;
+  animation: dotLineSweep 4.2s ease-in-out infinite;
+  pointer-events: none;
 }
 
 .mark-dot {
@@ -1521,6 +1548,18 @@ a {
     background-position: 100% 50%;
   }
   50% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes dotLineSweep {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
     background-position: 0% 50%;
   }
 }
