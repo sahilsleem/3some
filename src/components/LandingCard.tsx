@@ -83,7 +83,10 @@ export function LandingCard({
             </span>
           </div>
 
-          <h1 className="ts-headline">Two guys. One girl.</h1>
+          <h1 className="ts-headline">
+            <span className="ts-crossed-line">Two girls. One cup.</span>
+            <span className="ts-main-headline">Two guys. One girl.</span>
+          </h1>
           <p className="ts-sub">
             Impress the girl before the other guy does. Keep her replying to pull her to your side.
             Only one stays, the other gets smoked.

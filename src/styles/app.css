@@ -269,7 +269,53 @@ a {
 .ts-headline {
   margin: 0 0 8px;
   padding-bottom: 0.12em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
   font-family: var(--font-sans);
+}
+
+.ts-crossed-line {
+  position: relative;
+  display: inline-block;
+  padding: 0 4px;
+  font-size: clamp(1.05rem, 4.1vw, 1.48rem);
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: -0.025em;
+  color: var(--ink-muted);
+  animation:
+    heroReveal 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both,
+    crossDim 0.45s ease 0.42s forwards;
+}
+
+.ts-crossed-line::before,
+.ts-crossed-line::after {
+  content: '';
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  top: 52%;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--danger);
+  opacity: 0.88;
+  pointer-events: none;
+}
+
+.ts-crossed-line::before {
+  transform-origin: left center;
+  animation: crossStrokeLeft 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.38s both;
+}
+
+.ts-crossed-line::after {
+  transform-origin: right center;
+  animation: crossStrokeRight 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.52s both;
+}
+
+.ts-main-headline {
+  display: block;
   font-weight: 700;
   font-size: clamp(2.1rem, 8.2vw, 3.5rem);
   line-height: 1.14;
@@ -278,7 +324,7 @@ a {
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: heroReveal 0.66s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+  animation: heroReveal 0.66s cubic-bezier(0.22, 1, 0.36, 1) 0.22s both;
 }
 
 .ts-sub {
@@ -1492,6 +1538,30 @@ a {
   }
   75% {
     transform: translateX(-3px);
+  }
+}
+
+@keyframes crossStrokeLeft {
+  from {
+    transform: translateY(-50%) rotate(-1.8deg) scaleX(0);
+  }
+  to {
+    transform: translateY(-50%) rotate(-1.8deg) scaleX(1);
+  }
+}
+
+@keyframes crossStrokeRight {
+  from {
+    transform: translateY(-50%) rotate(1.6deg) scaleX(0);
+  }
+  to {
+    transform: translateY(-50%) rotate(1.6deg) scaleX(1);
+  }
+}
+
+@keyframes crossDim {
+  to {
+    opacity: 0.5;
   }
 }
 
