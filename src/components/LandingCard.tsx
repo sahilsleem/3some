@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { Gender } from '../types';
 
 interface LandingCardProps {
@@ -16,6 +16,9 @@ export function LandingCard({
   const [name, setName] = useState('');
   const [ageRaw, setAgeRaw] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const ageInputRef = useRef<HTMLInputElement | null>(null);
+  const suppressSubmitUntilRef = useRef(0);
 
   const parseValidAge = (): number | null => {
     const parsedAge = Number.parseInt(ageRaw, 10);
@@ -32,6 +35,16 @@ export function LandingCard({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (Date.now() < suppressSubmitUntilRef.current || document.activeElement === nameInputRef.current) {
+      suppressSubmitUntilRef.current = 0;
+      if (!resolveName()) {
+        setFormError('Enter your name first.');
+        return;
+      }
+      setFormError(null);
+      ageInputRef.current?.focus();
+      return;
+    }
     const chosenName = resolveName();
     if (!chosenName) {
       setFormError('Enter your name first.');
@@ -116,13 +129,28 @@ export function LandingCard({
 
             <div className="ts-inputs-bar">
               <input
+                ref={nameInputRef}
                 type="text"
                 className="glass-pill-input glass-pill-name"
                 value={name}
                 maxLength={18}
+                enterKeyHint="next"
                 onChange={(e) => {
                   setName(e.target.value);
                   setFormError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    suppressSubmitUntilRef.current = Date.now() + 150;
+                    if (!resolveName()) {
+                      setFormError('Enter your name first.');
+                      return;
+                    }
+                    setFormError(null);
+                    ageInputRef.current?.focus();
+                  }
                 }}
                 placeholder="Your name"
                 aria-label="Your name"
@@ -130,14 +158,22 @@ export function LandingCard({
               />
 
               <input
+                ref={ageInputRef}
                 type="number"
                 inputMode="numeric"
+                enterKeyHint="go"
                 min={18}
                 max={99}
                 value={ageRaw}
                 onChange={(e) => {
+                  suppressSubmitUntilRef.current = 0;
                   setAgeRaw(e.target.value);
                   setFormError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    suppressSubmitUntilRef.current = 0;
+                  }
                 }}
                 className="glass-pill-input glass-pill-age"
                 placeholder="Enter your age"
