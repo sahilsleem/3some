@@ -35,6 +35,9 @@ interface DurableObjectState {
   acceptWebSocket(ws: WorkerWebSocket, tags?: string[]): void;
   setWebSocketAutoResponse(pair: { request: string; response: string }): void;
   storage: {
+    get<T = unknown>(key: string): Promise<T | undefined>;
+    put(key: string, value: unknown): Promise<void>;
+    delete(key: string): Promise<boolean>;
     setAlarm(scheduledTime: number | Date): Promise<void>;
     deleteAlarm(): Promise<void>;
   };
@@ -74,12 +77,23 @@ export interface ChatMessage {
   createdAt: number;
 }
 
-interface LobbyAttachment {
-  id: string;
-  gender: Gender;
-  age: number;
-  name: string;
-  joinedAt: number;
+type LobbyAttachment =
+  | {
+      kind?: 'waiter';
+      id: string;
+      gender: Gender;
+      age: number;
+      name: string;
+      joinedAt: number;
+    }
+  | {
+      kind: 'watch';
+      id: string;
+    };
+
+interface ActiveRoomRecord {
+  count: number;
+  ts: number;
 }
 
 interface CompactMsgMeta {
@@ -114,6 +128,7 @@ const AGE_WIDEN_MS = 6_000;
 const MIN_MSG_INTERVAL_MS = 850;
 const MAX_MESSAGES_IN_RAM = 140;
 const MAX_TEXT_LENGTH = 360;
+const ROOM_STALE_MS = 3 * 60 * 60 * 1000;
 
 function jsonError(status: number, message: string): Response {
   return new Response(JSON.stringify({ error: message }), {
@@ -315,17 +330,118 @@ function wordPresentAsToken(haystackLower: string, targetLower: string): boolean
  */
 export class LobbyDO {
   private readonly ctx: DurableObjectState;
+  private activeRooms: Map<string, ActiveRoomRecord> | null = null;
+  private lastBroadcastTotal = -1;
 
   constructor(ctx: DurableObjectState) {
     this.ctx = ctx;
   }
 
+  private async loadActiveRooms(): Promise<Map<string, ActiveRoomRecord>> {
+    if (!this.activeRooms) {
+      const stored = await this.ctx.storage.get<Record<string, ActiveRoomRecord>>('activeRooms');
+      this.activeRooms = new Map(Object.entries(stored ?? {}));
+    }
+    const cutoff = Date.now() - ROOM_STALE_MS;
+    let pruned = false;
+    for (const [id, rec] of this.activeRooms.entries()) {
+      if (!rec || rec.count <= 0 || rec.ts < cutoff) {
+        this.activeRooms.delete(id);
+        pruned = true;
+      }
+    }
+    if (pruned) {
+      await this.saveActiveRooms();
+    }
+    return this.activeRooms;
+  }
+
+  private async saveActiveRooms(): Promise<void> {
+    if (!this.activeRooms || this.activeRooms.size === 0) {
+      await this.ctx.storage.delete('activeRooms');
+      return;
+    }
+    await this.ctx.storage.put('activeRooms', Object.fromEntries(this.activeRooms));
+  }
+
+  private async getTotalActiveUsers(): Promise<number> {
+    const rooms = await this.loadActiveRooms();
+    let inRooms = 0;
+    for (const rec of rooms.values()) {
+      inRooms += rec.count;
+    }
+    let lobbySockets = 0;
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.deserializeAttachment()) lobbySockets += 1;
+    }
+    return lobbySockets + inRooms;
+  }
+
+  private async broadcastActiveCount(force = false): Promise<void> {
+    const count = await this.getTotalActiveUsers();
+    if (!force && count === this.lastBroadcastTotal) return;
+    this.lastBroadcastTotal = count;
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as LobbyAttachment | null;
+      if (att?.kind === 'watch') {
+        safeSend(ws, { type: 'active_count', count });
+      }
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === '/internal/room-count' && request.method === 'POST') {
+      try {
+        const body = (await request.json()) as { roomId?: unknown; count?: unknown };
+        const roomId = typeof body.roomId === 'string' ? body.roomId : '';
+        const count = typeof body.count === 'number' ? Math.max(0, Math.min(3, Math.floor(body.count))) : 0;
+        if (roomId) {
+          const rooms = await this.loadActiveRooms();
+          if (count <= 0) {
+            rooms.delete(roomId);
+          } else {
+            rooms.set(roomId, { count, ts: Date.now() });
+          }
+          await this.saveActiveRooms();
+          await this.broadcastActiveCount();
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+        });
+      } catch {
+        return jsonError(400, 'Invalid room count payload.');
+      }
+    }
+
+    if (url.pathname === '/internal/stats') {
+      const activeUsers = await this.getTotalActiveUsers();
+      return new Response(JSON.stringify({ ok: true, activeUsers }), {
+        headers: {
+          'content-type': 'application/json; charset=utf-8',
+          'access-control-allow-origin': '*',
+        },
+      });
+    }
+
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return jsonError(426, 'WebSocket upgrade required.');
     }
 
-    const url = new URL(request.url);
+    if (url.searchParams.get('watch') === '1') {
+      const pair = new WebSocketPair();
+      const client = pair[0];
+      const server = pair[1];
+      this.ctx.acceptWebSocket(server);
+      server.serializeAttachment({ kind: 'watch', id: crypto.randomUUID() } satisfies LobbyAttachment);
+      const count = await this.getTotalActiveUsers();
+      safeSend(server, { type: 'active_count', count });
+      await this.broadcastActiveCount(true);
+      const init: WorkerResponseInit = { status: 101, webSocket: client };
+      return new Response(null, init);
+    }
+
     const gender = parseGender(url.searchParams.get('gender'));
     const age = parseAge(url.searchParams.get('age'));
     const name = parseName(url.searchParams.get('name'), gender === 'girl' ? 'her' : 'him');
@@ -339,6 +455,7 @@ export class LobbyDO {
     const server = pair[1];
 
     const attachment: LobbyAttachment = {
+      kind: 'waiter',
       id: crypto.randomUUID(),
       gender,
       age,
@@ -372,19 +489,29 @@ export class LobbyDO {
   }
 
   async webSocketClose(ws: WorkerWebSocket): Promise<void> {
+    const att = ws.deserializeAttachment() as LobbyAttachment | null;
     try {
       ws.close();
     } catch {
       // Already closed.
     }
+    if (att?.kind === 'watch') {
+      await this.broadcastActiveCount();
+      return;
+    }
     await this.tryMatchAndBroadcast();
   }
 
   async webSocketError(ws: WorkerWebSocket): Promise<void> {
+    const att = ws.deserializeAttachment() as LobbyAttachment | null;
     try {
       ws.close(1011, 'Socket error');
     } catch {
       // Already closed.
+    }
+    if (att?.kind === 'watch') {
+      await this.broadcastActiveCount();
+      return;
     }
     await this.tryMatchAndBroadcast();
   }
@@ -393,11 +520,17 @@ export class LobbyDO {
     await this.tryMatchAndBroadcast();
   }
 
-  private getQueuedEntries(): Array<{ ws: WorkerWebSocket; data: LobbyAttachment }> {
-    const entries: Array<{ ws: WorkerWebSocket; data: LobbyAttachment }> = [];
+  private getQueuedEntries(): Array<{
+    ws: WorkerWebSocket;
+    data: Extract<LobbyAttachment, { kind?: 'waiter' }>;
+  }> {
+    const entries: Array<{
+      ws: WorkerWebSocket;
+      data: Extract<LobbyAttachment, { kind?: 'waiter' }>;
+    }> = [];
     for (const ws of this.ctx.getWebSockets()) {
       const data = ws.deserializeAttachment() as LobbyAttachment | null;
-      if (data && data.id) {
+      if (data && data.kind !== 'watch' && data.id) {
         entries.push({ ws, data });
       }
     }
@@ -424,7 +557,10 @@ export class LobbyDO {
           now - b.data.joinedAt >= AGE_WIDEN_MS,
       );
 
-      let chosenBoys: Array<{ ws: WorkerWebSocket; data: LobbyAttachment }> = [];
+      let chosenBoys: Array<{
+        ws: WorkerWebSocket;
+        data: Extract<LobbyAttachment, { kind?: 'waiter' }>;
+      }> = [];
       if (closeBoys.length >= 2) {
         chosenBoys = closeBoys.slice(0, 2);
       } else if (waitedLongEnough) {
@@ -477,6 +613,8 @@ export class LobbyDO {
     } else {
       await this.ctx.storage.deleteAlarm();
     }
+
+    await this.broadcastActiveCount();
   }
 }
 
@@ -487,6 +625,7 @@ export class LobbyDO {
  */
 export class RoomDO {
   private readonly ctx: DurableObjectState;
+  private readonly env: Env;
   private hydrated = false;
   private status: RoomStatus = 'waiting_peers';
   private roomId = '';
@@ -500,9 +639,28 @@ export class RoomDO {
   private lastSentAt = new Map<Role, number>();
   private members = new Map<Role, MemberInfo>();
   private seq = 0;
+  private lastReportedRoomCount = -1;
 
-  constructor(ctx: DurableObjectState) {
+  constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
+    this.env = env;
+  }
+
+  private async reportCountToLobby(): Promise<void> {
+    if (!this.roomId) return;
+    const count = this.members.size;
+    if (count === this.lastReportedRoomCount) return;
+    this.lastReportedRoomCount = count;
+    try {
+      const lobbyId = this.env.LOBBY.idFromName('global-lobby');
+      await this.env.LOBBY.get(lobbyId).fetch('https://lobby/internal/room-count', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ roomId: this.roomId, count }),
+      });
+    } catch {
+      // Ignore transient telemetry failures.
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -574,6 +732,7 @@ export class RoomDO {
     });
 
     this.broadcastMembersOrStatus();
+    await this.reportCountToLobby();
 
     const init: WorkerResponseInit = { status: 101, webSocket: client };
     return new Response(null, init);
@@ -1023,45 +1182,49 @@ export class RoomDO {
 
     this.members.delete(att.role);
 
-    if (this.status === 'waiting_peers') {
-      this.broadcast({ type: 'peer_left', role: att.role });
-      return;
-    }
+    try {
+      if (this.status === 'waiting_peers') {
+        this.broadcast({ type: 'peer_left', role: att.role });
+        return;
+      }
 
-    if (att.role === 'girl') {
-      this.status = 'closed';
-      await this.ctx.storage.deleteAlarm();
-      this.persistMetaToSockets();
-      this.broadcast({
-        type: 'status_update',
-        status: 'closed',
-        attraction: this.computeVisualAttraction(),
-        reason: `${att.name} left the room.`,
-      });
+      if (att.role === 'girl') {
+        this.status = 'closed';
+        await this.ctx.storage.deleteAlarm();
+        this.persistMetaToSockets();
+        this.broadcast({
+          type: 'status_update',
+          status: 'closed',
+          attraction: this.computeVisualAttraction(),
+          reason: `${att.name} left the room.`,
+        });
+        this.wipeRamWhenEmpty();
+        return;
+      }
+
+      if (this.status === 'active' && (att.role === 'boy1' || att.role === 'boy2')) {
+        const remainingWinner: 'boy1' | 'boy2' = att.role === 'boy1' ? 'boy2' : 'boy1';
+        this.members.set(att.role, { name: att.name, age: att.age });
+        await this.finalizeDecision(remainingWinner, `${att.name} left the room.`);
+        return;
+      }
+
+      if (this.status === 'decided' && att.role === this.winner) {
+        this.status = 'closed';
+        await this.ctx.storage.deleteAlarm();
+        this.persistMetaToSockets();
+        this.broadcast({
+          type: 'status_update',
+          status: 'closed',
+          attraction: this.computeVisualAttraction(),
+          reason: `${att.name} left the room.`,
+        });
+      }
+
       this.wipeRamWhenEmpty();
-      return;
+    } finally {
+      await this.reportCountToLobby();
     }
-
-    if (this.status === 'active' && (att.role === 'boy1' || att.role === 'boy2')) {
-      const remainingWinner: 'boy1' | 'boy2' = att.role === 'boy1' ? 'boy2' : 'boy1';
-      this.members.set(att.role, { name: att.name, age: att.age });
-      await this.finalizeDecision(remainingWinner, `${att.name} left the room.`);
-      return;
-    }
-
-    if (this.status === 'decided' && att.role === this.winner) {
-      this.status = 'closed';
-      await this.ctx.storage.deleteAlarm();
-      this.persistMetaToSockets();
-      this.broadcast({
-        type: 'status_update',
-        status: 'closed',
-        attraction: this.computeVisualAttraction(),
-        reason: `${att.name} left the room.`,
-      });
-    }
-
-    this.wipeRamWhenEmpty();
   }
 
   private wipeRamWhenEmpty(): void {
@@ -1104,6 +1267,11 @@ export default {
       return new Response(JSON.stringify({ ok: true, service: '3some', storage: 'ram-only' }), {
         headers: { 'content-type': 'application/json; charset=utf-8' },
       });
+    }
+
+    if (url.pathname === '/api/stats') {
+      const lobbyId = env.LOBBY.idFromName('global-lobby');
+      return env.LOBBY.get(lobbyId).fetch(new Request('https://lobby/internal/stats'));
     }
 
     return env.ASSETS.fetch(request);

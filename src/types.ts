@@ -62,6 +62,7 @@ export type AppPhase =
 export type LobbyServerEvent =
   | { type: 'waiting'; boysCount: number; girlsCount: number }
   | { type: 'matched'; roomId: string; role: Role }
+  | { type: 'active_count'; count: number }
   | { type: 'pong' }
   | { type: 'error'; message: string };
 
