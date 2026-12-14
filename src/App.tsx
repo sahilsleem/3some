@@ -26,7 +26,7 @@ export default function App() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [roomNotice, setRoomNotice] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
-  const [activeUsers, setActiveUsers] = useState<number | null>(null);
+  const [activeUsers, setActiveUsers] = useState<number>(0);
 
   const socketRef = useRef<WebSocket | null>(null);
   const pingIntervalRef = useRef<number | null>(null);
@@ -70,7 +70,7 @@ export default function App() {
       try {
         const payload = JSON.parse(event.data) as LobbyServerEvent;
         if (payload.type === 'active_count' && typeof payload.count === 'number') {
-          setActiveUsers(Math.max(1, payload.count));
+          setActiveUsers(Math.max(0, payload.count));
         }
       } catch {
         // Ignore malformed presence events.
