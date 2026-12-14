@@ -197,32 +197,9 @@ a {
 }
 
 .brand-text-wrap {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  padding-bottom: 5px;
-}
-
-.brand-text-wrap::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    #2a8a5c 0%,
-    var(--accent-warm) 33%,
-    #bc3e36 66%,
-    #2a8a5c 100%
-  );
-  background-size: 260% 100%;
-  opacity: 0.88;
-  animation: dotLineSweep 4.2s ease-in-out infinite;
-  pointer-events: none;
 }
 
 .mark-dot {
@@ -1548,18 +1525,6 @@ a {
     background-position: 100% 50%;
   }
   50% {
-    background-position: 0% 50%;
-  }
-}
-
-@keyframes dotLineSweep {
-  0% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-  100% {
     background-position: 0% 50%;
   }
 }
