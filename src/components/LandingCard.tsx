@@ -4,7 +4,7 @@ import type { Gender } from '../types';
 interface LandingCardProps {
   onJoinLive: (gender: Gender, age: number, name: string) => void;
   errorBanner: string | null;
-  activeUsers: number | null;
+  activeUsers: number;
 }
 
 export function LandingCard({
@@ -73,15 +73,14 @@ export function LandingCard({
               <span className="brand-num">3</span>
               <span className="brand-rest">some</span>
             </span>
-            {activeUsers !== null && (
-              <>
-                <span className="brand-pill-sep" aria-hidden="true" />
-                <span className="brand-live" aria-live="polite">
-                  <span className="presence-dot" aria-hidden="true" />
-                  <span>{activeUsers} live</span>
-                </span>
-              </>
-            )}
+            <span className="brand-pill-sep" aria-hidden="true" />
+            <span className="brand-live" aria-live="polite">
+              <span
+                className={`presence-dot ${activeUsers === 0 ? 'is-idle' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{activeUsers === 0 ? '0 active' : `${activeUsers} live`}</span>
+            </span>
           </div>
 
           <h1 className="ts-headline">Two guys. One girl.</h1>
